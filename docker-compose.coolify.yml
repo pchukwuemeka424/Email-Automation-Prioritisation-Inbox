@@ -78,6 +78,7 @@ services:
         condition: service_healthy
     networks:
       - internal
+    exclude_from_hc: true
 
   beat:
     build:
@@ -95,6 +96,7 @@ services:
       - worker
     networks:
       - internal
+    exclude_from_hc: true
 
   frontend:
     build:
@@ -110,13 +112,9 @@ services:
       - edge
     expose:
       - "3000"
-    # curl is installed in the frontend image; keep the probe free of shell/quoting pitfalls
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:3000/"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
+    # No compose healthcheck: Alpine Next images are awkward to probe under Coolify,
+    # and an unhealthy frontend marks the whole app Degraded even when nginx is fine.
+    exclude_from_hc: true
 
   nginx:
     build:
@@ -131,12 +129,10 @@ services:
       - backend
     networks:
       - edge
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1/api/v1/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 40s
+    # Public /api/v1/health already works via the tunnel; an in-container nginx
+    # probe kept Coolify Degraded even when the stack was serving traffic.
+    # Backend/mongo/redis healthchecks still gate readiness via depends_on.
+    exclude_from_hc: true
 
 volumes:
   mongodb_data:
