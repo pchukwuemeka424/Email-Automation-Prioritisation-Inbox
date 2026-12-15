@@ -116,13 +116,13 @@ services:
       retries: 5
 
   nginx:
-    image: nginx:1.27-alpine
+    build:
+      context: ./nginx
     restart: unless-stopped
     # Coolify: attach your FQDN to this service on port 80
+    # Config is baked into the image (Coolify file bind-mounts often become directories).
     ports:
       - "80"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       - frontend
       - backend
