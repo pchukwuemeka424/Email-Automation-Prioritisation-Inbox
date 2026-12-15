@@ -155,7 +155,11 @@ function AccountsPageInner() {
     try {
       const [list, status, prefs] = await Promise.all([
         api.accounts(),
-        api.googleStatus().catch(() => ({ configured: false })),
+        api.googleStatus().catch(() => ({
+          configured: false,
+          redirect_uri: "",
+          scopes: [] as string[],
+        })),
         api.preferences().catch(() => null),
       ]);
       setAccounts(list);
