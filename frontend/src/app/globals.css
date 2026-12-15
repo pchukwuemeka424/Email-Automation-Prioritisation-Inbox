@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #f4f2ec;
+  --foreground: #14181f;
+  --navy: #14181f;
+  --brand: #b8860b;
+  --border: #e5e1d6;
+  --surface: #ffffff;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+}
+
+* {
+  border-color: var(--border);
+}
+
+@layer utilities {
+  .panel {
+    @apply rounded-2xl border border-border bg-card shadow-panel;
+  }
+}
