@@ -22,6 +22,7 @@ from app.security.readonly_guard import (
     validate_microsoft_scopes,
 )
 from app.services.google_auth_service import (
+    MailboxOwnedError,
     create_login_exchange_code,
     exchange_login_code,
     get_or_create_google_user,
@@ -114,9 +115,8 @@ async def gmail_start(user: CurrentUser, db: Database):
     state = await _store_state(
         db, provider="gmail", flow="connect", user_id=str(user["_id"])
     )
-    url = GmailReadOnlyClient.build_authorization_url(
-        state, login_hint=user.get("email")
-    )
+    # No login_hint: let the user pick any Google account (their own mailbox).
+    url = GmailReadOnlyClient.build_authorization_url(state)
     return OAuthStartResponse(authorization_url=url, state=state)
 
 
@@ -184,19 +184,24 @@ async def gmail_callback(
         )
 
     if flow == "login":
-        user = await get_or_create_google_user(
-            db, email=email_address, full_name=display_name
-        )
-        account_id = await upsert_gmail_account(
-            db,
-            user_id=user["_id"],
-            email_address=email_address,
-            access_token=access,
-            refresh_token=refresh,
-            expires_in=expires_in,
-            scopes=granted,
-            display_name=display_name,
-        )
+        try:
+            user = await get_or_create_google_user(
+                db, email=email_address, full_name=display_name
+            )
+            account_id = await upsert_gmail_account(
+                db,
+                user_id=user["_id"],
+                email_address=email_address,
+                access_token=access,
+                refresh_token=refresh,
+                expires_in=expires_in,
+                scopes=granted,
+                display_name=display_name,
+            )
+        except MailboxOwnedError as exc:
+            return _oauth_error_redirect(settings.frontend_url, str(exc), flow="login")
+        except ValueError as exc:
+            return _oauth_error_redirect(settings.frontend_url, str(exc), flow="login")
         await audit_log(
             db,
             user_id=str(user["_id"]),
@@ -211,23 +216,26 @@ async def gmail_callback(
             f"{settings.frontend_url}/auth/google/callback?code={login_code}"
         )
 
-    # Authenticated connect flow
+    # Authenticated connect flow — mailbox tokens belong to this user only
     user_id = stored.get("user_id")
     if not user_id:
         return _oauth_error_redirect(
             settings.frontend_url, "Missing user for Gmail connect", flow="connect"
         )
 
-    account_id = await upsert_gmail_account(
-        db,
-        user_id=user_id,
-        email_address=email_address,
-        access_token=access,
-        refresh_token=refresh,
-        expires_in=expires_in,
-        scopes=granted,
-        display_name=display_name,
-    )
+    try:
+        account_id = await upsert_gmail_account(
+            db,
+            user_id=user_id,
+            email_address=email_address,
+            access_token=access,
+            refresh_token=refresh,
+            expires_in=expires_in,
+            scopes=granted,
+            display_name=display_name,
+        )
+    except MailboxOwnedError as exc:
+        return _oauth_error_redirect(settings.frontend_url, str(exc), flow="connect")
     await audit_log(
         db,
         user_id=str(user_id),
@@ -286,10 +294,27 @@ async def outlook_callback(
     user_id = stored.get("user_id")
     if isinstance(user_id, str) and ObjectId.is_valid(user_id):
         user_id = ObjectId(user_id)
+    provider_account_id = profile.get("id") or email_address
+    foreign = await db.email_accounts.find_one(
+        {
+            "provider": EmailProvider.OUTLOOK.value,
+            "provider_account_id": provider_account_id,
+            "user_id": {"$ne": user_id},
+        }
+    )
+    if foreign:
+        from urllib.parse import quote
+
+        return RedirectResponse(
+            f"{settings.frontend_url}/dashboard/accounts?error="
+            + quote(
+                "This Outlook mailbox is already connected to another Inbox Sentinel account."
+            )
+        )
     doc = {
         "user_id": user_id,
         "provider": EmailProvider.OUTLOOK.value,
-        "provider_account_id": profile.get("id") or email_address,
+        "provider_account_id": provider_account_id,
         "email_address": email_address,
         "display_name": profile.get("displayName"),
         "encrypted_access_token": encrypt_token(access),

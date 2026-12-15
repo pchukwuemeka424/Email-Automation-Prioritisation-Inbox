@@ -111,7 +111,7 @@ export default function LoginPage() {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Access your monitored inboxes and AI insights."
+      subtitle="Each person signs in with their own account and connects their own Gmail or Outlook — mailboxes are never shared."
     >
       <Suspense
         fallback={

@@ -137,15 +137,30 @@ cp .env.example .env.local
 npm install && npm run dev
 ```
 
+## Multi-user accounts
+
+Inbox Sentinel is multi-tenant:
+
+1. Each person **registers** or **Continue with Google** → their own user + JWT session.
+2. Gmail/Outlook tokens are stored per user under `email_accounts.user_id`.
+3. Dashboard APIs only return that user’s mail, actions, and connected accounts.
+4. A mailbox can only be connected to **one** app user at a time.
+
+**Second user path:** open `/login` → Continue with Google (or Create account) → pick *their* Google account → Accounts → Connect Gmail if needed.
+
+While the OAuth consent screen is in **Testing**, add every Google email under **Test users**, or publish the app as **External**.
+
 ## OAuth setup
 
 ### Gmail
 
 1. Create a Google Cloud project and OAuth client (Web).
-2. Redirect URI: `{BACKEND_URL}/api/v1/oauth/gmail/callback`
-3. Enable the Gmail API.
-4. Set `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
-5. Scope must remain: `https://www.googleapis.com/auth/gmail.readonly`
+2. Authorized JavaScript origins: `{FRONTEND_URL}` (e.g. `https://inbox.example.com`).
+3. Redirect URI: `{BACKEND_URL}/api/v1/oauth/gmail/callback`
+4. Enable the Gmail API.
+5. Set `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+6. Scope must remain: `https://www.googleapis.com/auth/gmail.readonly`
+7. For other users in Testing mode: Consent screen → **Test users** (add emails) or publish.
 
 ### Microsoft Outlook
 

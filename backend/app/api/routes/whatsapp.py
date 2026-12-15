@@ -201,12 +201,12 @@ async def clear_credentials(user: CurrentUser, db: Database):
                 "whatsapp.access_token_encrypted": "",
                 "whatsapp.phone_number_id": "",
                 "whatsapp.display_phone_number": "",
+                "whatsapp.link_code": "",
+                "whatsapp.link_code_expires": "",
             },
             "$set": {
                 "whatsapp.linked": False,
                 "whatsapp.phone": None,
-                "whatsapp.link_code": None,
-                "whatsapp.link_code_expires": None,
                 "updated_at": datetime.now(UTC),
             },
         },
@@ -319,10 +319,12 @@ async def verify_link(data: WhatsAppLinkVerify, user: CurrentUser, db: Database)
         {
             "$set": {
                 "whatsapp.linked": True,
-                "whatsapp.link_code": None,
-                "whatsapp.link_code_expires": None,
                 "updated_at": datetime.now(UTC),
-            }
+            },
+            "$unset": {
+                "whatsapp.link_code": "",
+                "whatsapp.link_code_expires": "",
+            },
         },
     )
     await audit_log(
@@ -344,10 +346,12 @@ async def unlink_whatsapp(user: CurrentUser, db: Database):
             "$set": {
                 "whatsapp.linked": False,
                 "whatsapp.phone": None,
-                "whatsapp.link_code": None,
-                "whatsapp.link_code_expires": None,
                 "updated_at": datetime.now(UTC),
-            }
+            },
+            "$unset": {
+                "whatsapp.link_code": "",
+                "whatsapp.link_code_expires": "",
+            },
         },
     )
     await audit_log(

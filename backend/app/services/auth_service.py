@@ -8,6 +8,7 @@ from typing import Any
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from pymongo.errors import DuplicateKeyError
 
 from app.core.config import get_settings
 from app.core.security import (
@@ -55,6 +56,22 @@ DEFAULT_PREFERENCES = {
 }
 
 
+def empty_telegram() -> dict[str, Any]:
+    """Telegram stub without null link_code (avoids unique-index collisions)."""
+    return {"chat_id": None, "linked": False}
+
+
+def empty_whatsapp() -> dict[str, Any]:
+    """WhatsApp stub without null link_code (avoids unique-index collisions)."""
+    return {
+        "linked": False,
+        "phone": None,
+        "phone_number_id": None,
+        "display_phone_number": None,
+        "access_token_encrypted": None,
+    }
+
+
 class AuthError(Exception):
     def __init__(self, message: str, status_code: int = 400):
         self.message = message
@@ -75,28 +92,19 @@ async def register_user(db: AsyncIOMotorDatabase, data: RegisterRequest) -> dict
         "role": UserRole.USER.value,
         "timezone": data.timezone,
         "preferences": DEFAULT_PREFERENCES.copy(),
+        "auth_providers": ["password"],
         "mfa_enabled": False,
         "mfa_secret": None,
-        "telegram": {
-            "chat_id": None,
-            "linked": False,
-            "link_code": None,
-            "link_code_expires": None,
-        },
-        "whatsapp": {
-            "linked": False,
-            "phone": None,
-            "phone_number_id": None,
-            "display_phone_number": None,
-            "access_token_encrypted": None,
-            "link_code": None,
-            "link_code_expires": None,
-        },
+        "telegram": empty_telegram(),
+        "whatsapp": empty_whatsapp(),
         "is_active": True,
         "created_at": now,
         "updated_at": now,
     }
-    result = await db.users.insert_one(doc)
+    try:
+        result = await db.users.insert_one(doc)
+    except DuplicateKeyError as exc:
+        raise AuthError("Email already registered", 409) from exc
     doc["_id"] = result.inserted_id
     return doc
 

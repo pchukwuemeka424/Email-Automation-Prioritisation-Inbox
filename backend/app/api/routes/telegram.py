@@ -144,10 +144,12 @@ async def process_telegram_update(
                         "$set": {
                             "telegram.chat_id": chat_id,
                             "telegram.linked": True,
-                            "telegram.link_code": None,
-                            "telegram.link_code_expires": None,
                             "updated_at": datetime.now(UTC),
-                        }
+                        },
+                        "$unset": {
+                            "telegram.link_code": "",
+                            "telegram.link_code_expires": "",
+                        },
                     },
                 )
                 await bot.send_message(
@@ -306,10 +308,12 @@ async def unlink_telegram(user: CurrentUser, db: Database):
             "$set": {
                 "telegram.chat_id": None,
                 "telegram.linked": False,
-                "telegram.link_code": None,
-                "telegram.link_code_expires": None,
                 "updated_at": datetime.now(UTC),
-            }
+            },
+            "$unset": {
+                "telegram.link_code": "",
+                "telegram.link_code_expires": "",
+            },
         },
     )
     await audit_log(

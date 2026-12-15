@@ -8,10 +8,16 @@ from typing import Any
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from pymongo.errors import DuplicateKeyError
 
 from app.core.security import encrypt_token, hash_password
 from app.models.enums import EmailProvider, SyncStatus, UserRole
-from app.services.auth_service import DEFAULT_PREFERENCES, issue_tokens
+from app.services.auth_service import (
+    DEFAULT_PREFERENCES,
+    empty_telegram,
+    empty_whatsapp,
+    issue_tokens,
+)
 
 
 async def get_or_create_google_user(
@@ -24,6 +30,8 @@ async def get_or_create_google_user(
     user = await db.users.find_one({"email": email})
     now = datetime.now(UTC)
     if user:
+        if not user.get("is_active", True):
+            raise ValueError("This account is disabled. Contact an administrator.")
         providers = set(user.get("auth_providers") or [])
         providers.add("google")
         await db.users.update_one(
@@ -53,28 +61,26 @@ async def get_or_create_google_user(
         "auth_providers": ["google"],
         "mfa_enabled": False,
         "mfa_secret": None,
-        "telegram": {
-            "chat_id": None,
-            "linked": False,
-            "link_code": None,
-            "link_code_expires": None,
-        },
-        "whatsapp": {
-            "linked": False,
-            "phone": None,
-            "phone_number_id": None,
-            "display_phone_number": None,
-            "access_token_encrypted": None,
-            "link_code": None,
-            "link_code_expires": None,
-        },
+        "telegram": empty_telegram(),
+        "whatsapp": empty_whatsapp(),
         "is_active": True,
         "created_at": now,
         "updated_at": now,
     }
-    result = await db.users.insert_one(doc)
+    try:
+        result = await db.users.insert_one(doc)
+    except DuplicateKeyError as exc:
+        # Race with parallel sign-in — reload existing user
+        existing = await db.users.find_one({"email": email})
+        if existing and existing.get("is_active", True):
+            return existing
+        raise ValueError("Could not create account; try again.") from exc
     doc["_id"] = result.inserted_id
     return doc
+
+
+class MailboxOwnedError(ValueError):
+    """Raised when another user already connected this mailbox."""
 
 
 async def upsert_gmail_account(
@@ -90,6 +96,19 @@ async def upsert_gmail_account(
 ) -> ObjectId:
     now = datetime.now(UTC)
     email_address = email_address.lower()
+    # Each Gmail mailbox belongs to at most one app user
+    foreign = await db.email_accounts.find_one(
+        {
+            "provider": EmailProvider.GMAIL.value,
+            "provider_account_id": email_address,
+            "user_id": {"$ne": user_id},
+        }
+    )
+    if foreign:
+        raise MailboxOwnedError(
+            "This Gmail mailbox is already connected to another Inbox Sentinel account. "
+            "Sign in with that account, or disconnect it there first."
+        )
     existing = await db.email_accounts.find_one(
         {
             "user_id": user_id,

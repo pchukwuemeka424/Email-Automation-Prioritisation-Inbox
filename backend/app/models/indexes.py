@@ -9,15 +9,56 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 
+async def _drop_index_if_exists(collection, name: str) -> None:
+    try:
+        await collection.drop_index(name)
+        logger.info("mongodb_index_dropped", collection=collection.name, index=name)
+    except Exception:
+        # Index missing or incompatible name — safe to ignore
+        pass
+
+
 async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
     """Create production indexes. Idempotent."""
+
+    # Sparse unique indexes treat null as a real value, so multiple users with
+    # link_code: null collide and block registration / Google sign-up #2+.
+    # Clean legacy nulls, then use partial unique indexes on string codes only.
+    await db.users.update_many(
+        {"telegram.link_code": None},
+        {"$unset": {"telegram.link_code": "", "telegram.link_code_expires": ""}},
+    )
+    await db.users.update_many(
+        {"whatsapp.link_code": None},
+        {"$unset": {"whatsapp.link_code": "", "whatsapp.link_code_expires": ""}},
+    )
+    await _drop_index_if_exists(db.users, "telegram.link_code_1")
+    await _drop_index_if_exists(db.users, "whatsapp.link_code_1")
 
     # users
     await db.users.create_index("email", unique=True)
     await db.users.create_index("telegram.chat_id", sparse=True)
-    await db.users.create_index("telegram.link_code", sparse=True, unique=True)
     await db.users.create_index("whatsapp.phone", sparse=True)
-    await db.users.create_index("whatsapp.link_code", sparse=True, unique=True)
+    for field in ("telegram.link_code", "whatsapp.link_code"):
+        try:
+            await db.users.create_index(
+                field,
+                unique=True,
+                partialFilterExpression={field: {"$type": "string"}},
+            )
+        except Exception as exc:
+            # Old sparse unique index still present — drop and recreate
+            logger.warning(
+                "mongodb_link_code_index_recreate",
+                field=field,
+                error=str(exc),
+            )
+            await _drop_index_if_exists(db.users, f"{field}_1")
+            await db.users.create_index(
+                field,
+                unique=True,
+                partialFilterExpression={field: {"$type": "string"}},
+            )
 
     # refresh_tokens
     await db.refresh_tokens.create_index("jti", unique=True)

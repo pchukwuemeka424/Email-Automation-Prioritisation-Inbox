@@ -110,14 +110,33 @@ export function TopBar({ onMenuClick }: { onMenuClick: () => void }) {
               <span className="block text-sm font-medium text-navy">
                 {user?.full_name || "Account"}
               </span>
+              <span className="block max-w-[10rem] truncate text-xs text-muted-foreground">
+                {user?.email}
+              </span>
             </span>
             <ChevronDown className="hidden h-4 w-4 text-slate-400 sm:block" />
           </button>
           {open ? (
             <div
               role="menu"
-              className="absolute right-0 z-50 mt-2 w-48 overflow-hidden rounded-xl border border-border bg-white py-1 shadow-soft"
+              className="absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-border bg-white py-1 shadow-soft"
             >
+              <div className="border-b border-border px-3 py-2">
+                <p className="truncate text-sm font-medium text-navy">
+                  {user?.full_name || "Account"}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {user?.email}
+                </p>
+              </div>
+              <Link
+                href="/dashboard/accounts"
+                role="menuitem"
+                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-navy hover:bg-surface"
+                onClick={() => setOpen(false)}
+              >
+                Connect email
+              </Link>
               <button
                 type="button"
                 role="menuitem"

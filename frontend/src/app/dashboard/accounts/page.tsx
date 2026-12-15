@@ -142,6 +142,9 @@ function AccountsPageInner() {
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(
     null
   );
+  const [googleRedirectUri, setGoogleRedirectUri] = useState<string | null>(
+    null
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [autoSync, setAutoSync] = useState(true);
   const [autoSyncBusy, setAutoSyncBusy] = useState(false);
@@ -157,6 +160,7 @@ function AccountsPageInner() {
       ]);
       setAccounts(list);
       setGoogleConfigured(status.configured);
+      setGoogleRedirectUri(status.redirect_uri || null);
       if (prefs) {
         setAutoSync(prefs.monitoring_frequency_seconds < AUTO_SYNC_OFF_SECONDS);
       }
@@ -299,8 +303,8 @@ function AccountsPageInner() {
               Accounts
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground sm:text-base">
-              Connect Gmail or Outlook with read-only OAuth. Sentinel syncs
-              important mail in the background.
+              Connect your own Gmail or Outlook with read-only OAuth. Only
+              mailboxes you link appear in this account.
             </p>
           </div>
         </div>
@@ -347,13 +351,19 @@ function AccountsPageInner() {
             <li>Google Cloud Console → enable Gmail API</li>
             <li>
               Create OAuth client (Web) with redirect URI:
-              <code className="ml-1 rounded bg-white px-1">
-                http://localhost:8000/api/v1/oauth/gmail/callback
+              <code className="ml-1 break-all rounded bg-white px-1">
+                {googleRedirectUri ||
+                  "https://your.domain/api/v1/oauth/gmail/callback"}
               </code>
             </li>
             <li>
               Put Client ID / Secret in <code>.env</code> as GOOGLE_CLIENT_ID /
               GOOGLE_CLIENT_SECRET
+            </li>
+            <li>
+              For other users while the app is in Testing mode, add their Google
+              emails under OAuth consent screen → Test users (or publish the
+              app).
             </li>
             <li>
               Restart:{" "}

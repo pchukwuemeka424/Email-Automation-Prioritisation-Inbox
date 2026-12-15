@@ -54,7 +54,7 @@ export default function RegisterPage() {
   return (
     <AuthLayout
       title="Create account"
-      subtitle="Password must be at least 10 characters with upper, lower, and a digit."
+      subtitle="Create your own workspace, then connect Gmail or Outlook. Password: 10+ chars with upper, lower, and a digit."
     >
       <form className="space-y-4" onSubmit={onSubmit}>
         {error ? (

@@ -85,8 +85,10 @@ On Linux Docker you may need Coolify/host gateway so containers can reach the ho
 ## Post-deploy checklist
 
 - [ ] `GET https://your.domain.com/api/v1/health` → ok
-- [ ] Register a user
-- [ ] Connect Gmail (`gmail.readonly` only)
+- [ ] Register a user (or Continue with Google)
+- [ ] Connect Gmail (`gmail.readonly` only) for that user
+- [ ] Sign out and register / Google-login a **second** user; confirm empty accounts then connect their mailbox
+- [ ] Google Console: origin + redirect for production; Test users (or publish) for additional Google accounts
 - [ ] Link Telegram / WhatsApp if needed
 - [ ] Confirm “Complete action” does not change mailbox state
 - [ ] Schedule MongoDB backups
