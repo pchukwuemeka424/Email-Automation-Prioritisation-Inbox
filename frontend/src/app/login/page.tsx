@@ -17,6 +17,8 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [needsMfa, setNeedsMfa] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -29,7 +31,7 @@ function LoginForm() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      const next = searchParams.get("next") || "/dashboard/priority";
+      const next = searchParams.get("next") || "/dashboard";
       router.replace(next);
     }
   }, [authLoading, user, router, searchParams]);
@@ -40,9 +42,11 @@ function LoginForm() {
     setSubmitting(true);
     try {
       const next = searchParams.get("next") || undefined;
-      await login(email, password, undefined, next);
+      await login(email, password, mfaCode || undefined, next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      const message = err instanceof Error ? err.message : "Login failed";
+      if (message.toLowerCase().includes("mfa")) setNeedsMfa(true);
+      setError(message);
     } finally {
       setSubmitting(false);
     }
@@ -94,6 +98,23 @@ function LoginForm() {
           onChange={(e) => setPassword(e.target.value)}
         />
       </div>
+      {needsMfa ? (
+        <div className="space-y-1.5">
+          <Label htmlFor="mfa">Authenticator code</Label>
+          <Input
+            id="mfa"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={mfaCode}
+            onChange={(e) => setMfaCode(e.target.value)}
+          />
+        </div>
+      ) : null}
+      <p className="text-right text-sm">
+        <Link href="/forgot-password" className="font-medium text-brand hover:underline">
+          Forgot password
+        </Link>
+      </p>
       <Button type="submit" className="w-full" disabled={submitting}>
         {submitting ? <Spinner className="h-4 w-4" /> : "Sign in"}
       </Button>
@@ -111,7 +132,7 @@ export default function LoginPage() {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Each person signs in with their own account and connects their own Gmail or Outlook — mailboxes are never shared."
+      subtitle="Each person signs in with their own account. An executive can grant an assistant access after connecting Gmail or Outlook."
     >
       <Suspense
         fallback={

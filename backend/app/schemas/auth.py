@@ -60,7 +60,28 @@ class UserResponse(BaseModel):
     telegram_linked: bool
     whatsapp_linked: bool = False
     created_at: datetime
+    workspace_id: str | None = None
+    workspace_role: Literal["exec", "assistant"] | None = None
+    share_full_body: bool = True
+    can_view_body: bool = True
 
 
 class MessageResponse(BaseModel):
     message: str
+    debug_reset_url: str | None = None
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    otpauth_url: str
+
+
+class MfaCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=8)
+
+
+class SessionResponse(BaseModel):
+    jti: str
+    created_at: datetime | None = None
+    expires_at: datetime | None = None
+    current: bool = False

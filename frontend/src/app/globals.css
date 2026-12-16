@@ -3,12 +3,17 @@
 @tailwind utilities;
 
 :root {
-  --background: #f4f2ec;
+  --background: #f3f1eb;
   --foreground: #14181f;
   --navy: #14181f;
   --brand: #b8860b;
-  --border: #e5e1d6;
+  --border: #e4dfd3;
   --surface: #ffffff;
+  --muted-foreground: #5c6570;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
@@ -20,8 +25,17 @@ body {
   border-color: var(--border);
 }
 
+:focus-visible {
+  outline: 2px solid #b8860b;
+  outline-offset: 2px;
+}
+
 @layer utilities {
   .panel {
-    @apply rounded-2xl border border-border bg-card shadow-panel;
+    @apply rounded-xl border border-border bg-card shadow-panel;
+  }
+
+  .page-title {
+    @apply text-[1.625rem] font-semibold tracking-tight text-navy sm:text-[1.75rem];
   }
 }

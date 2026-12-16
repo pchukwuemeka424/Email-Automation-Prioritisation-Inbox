@@ -67,5 +67,9 @@ celery_app.conf.update(
             "task": "app.workers.scheduled.poll_telegram_updates",
             "schedule": 5.0,
         },
+        "enforce-retention": {
+            "task": "app.workers.scheduled.enforce_data_retention",
+            "schedule": crontab(hour=3, minute=15),
+        },
     },
 )

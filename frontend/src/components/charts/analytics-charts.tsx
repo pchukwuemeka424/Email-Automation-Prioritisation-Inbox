@@ -18,7 +18,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AnalyticsResponse, ChartPoint } from "@/lib/types";
 
-const COLORS = ["#2563EB", "#3B82F6", "#1B3A5F", "#0A1628", "#64748B", "#94A3B8"];
+const COLORS = ["#14181F", "#B8860B", "#8B6914", "#5C6570", "#C9A227", "#2A3140"];
 
 function normalize(points: ChartPoint[] | undefined): ChartPoint[] {
   if (!points?.length) return [];
@@ -77,16 +77,16 @@ export function AnalyticsCharts({
       <ChartCard title="Email volume over time" empty={!volume.length}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={volume} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-            <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#5C6B7A" }} />
-            <YAxis tick={{ fontSize: 11, fill: "#5C6B7A" }} allowDecimals={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#E4DFD3" />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#5C6570" }} />
+            <YAxis tick={{ fontSize: 11, fill: "#5C6570" }} allowDecimals={false} />
             <Tooltip />
             <Line
               type="monotone"
               dataKey="value"
-              stroke="#2563EB"
+              stroke="#14181F"
               strokeWidth={2}
-              dot={{ r: 3, fill: "#2563EB" }}
+              dot={{ r: 3, fill: "#B8860B" }}
               name="Emails"
             />
           </LineChart>
@@ -120,11 +120,11 @@ export function AnalyticsCharts({
       <ChartCard title="Actions by status" empty={!actions.length}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={actions} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-            <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#5C6B7A" }} />
-            <YAxis tick={{ fontSize: 11, fill: "#5C6B7A" }} allowDecimals={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#E4DFD3" />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#5C6570" }} />
+            <YAxis tick={{ fontSize: 11, fill: "#5C6570" }} allowDecimals={false} />
             <Tooltip />
-            <Bar dataKey="value" fill="#1B3A5F" name="Actions" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="value" fill="#14181F" name="Actions" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </ChartCard>
@@ -136,16 +136,16 @@ export function AnalyticsCharts({
             layout="vertical"
             margin={{ top: 8, right: 16, left: 8, bottom: 0 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-            <XAxis type="number" tick={{ fontSize: 11, fill: "#5C6B7A" }} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#E4DFD3" />
+            <XAxis type="number" tick={{ fontSize: 11, fill: "#5C6570" }} />
             <YAxis
               type="category"
               dataKey="name"
               width={100}
-              tick={{ fontSize: 11, fill: "#5C6B7A" }}
+              tick={{ fontSize: 11, fill: "#5C6570" }}
             />
             <Tooltip />
-            <Bar dataKey="value" fill="#2563EB" name="Count" radius={[0, 4, 4, 0]} />
+            <Bar dataKey="value" fill="#B8860B" name="Count" radius={[0, 4, 4, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </ChartCard>

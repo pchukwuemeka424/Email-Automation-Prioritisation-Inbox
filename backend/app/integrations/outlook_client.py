@@ -136,6 +136,14 @@ class OutlookReadOnlyClient:
         return await self._request("GET", "/me/mailFolders/inbox/messages", params=params)  # type: ignore[return-value]
 
     @readonly_only
+    async def list_attachments(self, message_id: str) -> dict[str, Any]:
+        return await self._request(
+            "GET",
+            f"/me/messages/{message_id}/attachments",
+            params={"$select": "id,name,contentType,size,isInline"},
+        )  # type: ignore[return-value]
+
+    @readonly_only
     async def get_message(self, message_id: str) -> dict[str, Any]:
         params = {
             "$select": (
@@ -264,7 +272,7 @@ def normalize_outlook_message(raw: dict[str, Any]) -> dict[str, Any]:
         "body_html_sanitized": sanitized,
         "snippet": raw.get("bodyPreview") or extract_snippet(text),
         "received_at": received_at,
-        "attachments": [],  # metadata can be fetched separately if needed
+        "attachments": raw.get("attachments_normalized") or [],
         "headers": {
             "message-id": raw.get("internetMessageId"),
         },
@@ -277,8 +285,8 @@ def normalize_outlook_message(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def initial_sync_filter(days: int) -> str:
-    """Outlook filter for initial import. Lookback clamped to max 1 day."""
-    lookback = min(max(int(days), 0), 1)
+    """Outlook filter for initial import. Lookback clamped to 0–30 days."""
+    lookback = min(max(int(days), 0), 30)
     after = (datetime.now(UTC) - timedelta(days=lookback)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )

@@ -11,6 +11,7 @@ from app.core.database import close_db, connect_db
 from app.core.logging import get_logger
 from app.integrations.telegram_bot import (
     TelegramBot,
+    action_keyboard,
     format_critical_alert,
     format_high_alert,
     resolve_user_bot_credentials,
@@ -124,7 +125,11 @@ def send_telegram_notification(self, notification_id: str) -> dict[str, Any]:
             return {"skipped": True, "reason": "no_bot_token"}
 
         bot = TelegramBot(token=token, username=username)
-        result = await bot.send_message(chat_id, text)
+        markup = None
+        action_id = notif.get("action_id")
+        if action_id:
+            markup = action_keyboard(str(action_id))
+        result = await bot.send_message(chat_id, text, reply_markup=markup)
         from datetime import UTC, datetime
 
         if result.get("ok"):

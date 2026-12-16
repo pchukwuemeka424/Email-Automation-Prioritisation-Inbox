@@ -18,7 +18,9 @@ from app.integrations.telegram_bot import (
     resolve_user_bot_credentials,
 )
 from app.models.enums import ActionStatus
+from app.schemas.actions import ActionUpdateRequest
 from app.schemas.accounts import TelegramLinkResponse
+from app.services.access import resolve_access
 
 router = APIRouter(prefix="/telegram", tags=["telegram"])
 logger = get_logger(__name__)
@@ -41,10 +43,18 @@ class TelegramDataFetcher:
     def __init__(self, db):
         self.db = db
 
+    async def _owner_id(self, user_id: str):
+        user = await self.db.users.find_one({"_id": ObjectId(user_id)})
+        if not user:
+            return ObjectId(user_id)
+        scope = await resolve_access(self.db, user)
+        return scope.owner_id
+
     async def urgent(self, user_id: str):
+        owner_id = await self._owner_id(user_id)
         return await self.db.emails.find(
             {
-                "user_id": ObjectId(user_id),
+                "user_id": owner_id,
                 "classification": {"$in": ["CRITICAL", "HIGH"]},
             }
         ).sort("priority_score", -1).limit(10).to_list(10)
@@ -53,7 +63,7 @@ class TelegramDataFetcher:
         start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         return await self.db.emails.find(
             {
-                "user_id": ObjectId(user_id),
+                "user_id": await self._owner_id(user_id),
                 "received_at": {"$gte": start},
                 "classification": {"$in": ["CRITICAL", "HIGH", "MEDIUM"]},
             }
@@ -62,7 +72,7 @@ class TelegramDataFetcher:
     async def deadlines(self, user_id: str):
         return await self.db.actions.find(
             {
-                "user_id": ObjectId(user_id),
+                "user_id": await self._owner_id(user_id),
                 "status": {"$in": [ActionStatus.PENDING.value, ActionStatus.IN_PROGRESS.value]},
                 "deadline": {"$ne": None},
             }
@@ -71,7 +81,7 @@ class TelegramDataFetcher:
     async def pending(self, user_id: str):
         return await self.db.actions.find(
             {
-                "user_id": ObjectId(user_id),
+                "user_id": await self._owner_id(user_id),
                 "status": {"$in": [ActionStatus.PENDING.value, ActionStatus.IN_PROGRESS.value]},
             }
         ).sort("priority", -1).limit(10).to_list(10)
@@ -87,7 +97,7 @@ class TelegramDataFetcher:
 
     async def status(self, user_id: str) -> str:
         accounts = await self.db.email_accounts.find(
-            {"user_id": ObjectId(user_id)}
+            {"user_id": await self._owner_id(user_id)}
         ).to_list(20)
         if not accounts:
             return "No email accounts connected."
@@ -113,6 +123,10 @@ async def process_telegram_update(
     bot_token: str | None = None,
 ) -> dict[str, Any]:
     """Handle one Telegram update (webhook or long-poll)."""
+    callback = update.get("callback_query") or {}
+    if callback:
+        return await _handle_callback(db, callback, bot_token=bot_token)
+
     message = update.get("message") or {}
     text = (message.get("text") or "").strip()
     chat = message.get("chat") or {}
@@ -178,6 +192,63 @@ async def process_telegram_update(
         reply = HELP_TEXT
     await bot.send_message(chat_id, reply)
     return {"ok": True}
+
+
+async def _handle_callback(db, callback: dict[str, Any], *, bot_token: str | None) -> dict[str, Any]:
+    data = (callback.get("data") or "").strip()
+    chat_id = ((callback.get("message") or {}).get("chat") or {}).get("id")
+    callback_id = callback.get("id")
+    user = await db.users.find_one({"telegram.chat_id": chat_id, "telegram.linked": True})
+    token = bot_token
+    if user:
+        user_token, _ = resolve_user_bot_credentials(user)
+        token = user_token or token
+    bot = TelegramBot(token=token)
+    if not user or not data.startswith("act:"):
+        if callback_id:
+            await bot.answer_callback(callback_id, "Link your account first.")
+        return {"ok": True}
+
+    parts = data.split(":")
+    if len(parts) != 3:
+        if callback_id:
+            await bot.answer_callback(callback_id, "Unknown action.")
+        return {"ok": True}
+    _, verb, action_id = parts
+    if not ObjectId.is_valid(action_id):
+        if callback_id:
+            await bot.answer_callback(callback_id, "Action not found.")
+        return {"ok": True}
+
+    from app.api.routes.actions import _apply_action_update
+
+    scope = await resolve_access(db, user)
+    doc = await db.actions.find_one({"_id": ObjectId(action_id), "user_id": scope.owner_id})
+    if not doc:
+        if callback_id:
+            await bot.answer_callback(callback_id, "Action not found.")
+        return {"ok": True}
+
+    if verb == "done":
+        payload = ActionUpdateRequest(status=ActionStatus.COMPLETED)
+        note = "Marked complete."
+    elif verb == "dismiss":
+        payload = ActionUpdateRequest(status=ActionStatus.DISMISSED)
+        note = "Dismissed."
+    elif verb == "snooze":
+        payload = ActionUpdateRequest(snoozed_until=datetime.now(UTC) + timedelta(days=1))
+        note = "Snoozed for 1 day."
+    else:
+        if callback_id:
+            await bot.answer_callback(callback_id, "Unknown action.")
+        return {"ok": True}
+
+    await _apply_action_update(db, user=user, doc=doc, data=payload)
+    if callback_id:
+        await bot.answer_callback(callback_id, note)
+    if chat_id:
+        await bot.send_message(chat_id, f"{note}\n{doc.get('description') or ''}")
+    return {"ok": True, "action": verb}
 
 
 def _status_from_user(user: dict[str, Any]) -> TelegramStatusResponse:

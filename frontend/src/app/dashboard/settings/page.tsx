@@ -18,9 +18,16 @@ import {
   Moon,
   Pencil,
   Send,
-  Settings2,
   User,
+  Users,
+  Shield,
+  History,
 } from "lucide-react";
+import {
+  ActivityPanel,
+  SecurityPanel,
+  TeamPanel,
+} from "@/components/settings/workspace-panels";
 import { api } from "@/lib/api";
 import type {
   TelegramLinkResponse,
@@ -33,6 +40,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { PageIntro } from "@/components/shared/page-intro";
+import { PageLoading } from "@/components/shared/page-status";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { StatusChip } from "@/components/ui/status-chip";
 import { useAuth } from "@/contexts/auth-context";
 import { cn } from "@/lib/utils";
 
@@ -79,14 +90,14 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-border bg-white p-5 shadow-card sm:p-6">
+    <section className="panel p-5 sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-faint text-brand-deep">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-faint text-brand-deep">
             <Icon className="h-5 w-5" aria-hidden />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-navy">{title}</h2>
+            <h2 className="text-base font-semibold text-navy">{title}</h2>
             <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
           </div>
         </div>
@@ -271,6 +282,9 @@ export default function SettingsPage() {
         data_retention_days: prefs.data_retention_days,
         privacy_local_ai_preferred: prefs.privacy_local_ai_preferred,
         important_only: prefs.important_only,
+        important_senders: prefs.important_senders,
+        trusted_organisations: prefs.trusted_organisations,
+        ignored_senders: prefs.ignored_senders,
         notifications: prefs.notifications,
       });
       setPrefs(updated);
@@ -530,19 +544,13 @@ export default function SettingsPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-16">
-        <Spinner className="h-8 w-8" />
-      </div>
-    );
+    return <PageLoading label="Loading settings" />;
   }
 
   if (!prefs) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 py-10 text-center">
-        <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error || "Failed to load settings"}
-        </p>
+        <AlertBanner>{error || "Failed to load settings"}</AlertBanner>
         <Button
           type="button"
           onClick={() => {
@@ -603,37 +611,15 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="relative mx-auto max-w-4xl space-y-6">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-8 -top-10 h-40 w-72 rounded-full bg-gradient-to-br from-brand-faint/80 via-brand/10 to-transparent blur-2xl"
+    <div className="space-y-6">
+      <PageIntro
+        eyebrow="Workspace"
+        title="Settings"
+        description="Monitoring, important-only mode, AI provider, Telegram, and WhatsApp alerts."
       />
 
-      <div className="relative flex items-start gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-faint text-brand-deep">
-          <Settings2 className="h-5 w-5" aria-hidden />
-        </div>
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-navy">
-            Settings
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground sm:text-base">
-            Monitoring, important-only mode, AI provider, Telegram, and WhatsApp
-            alerts.
-          </p>
-        </div>
-      </div>
-
-      {error ? (
-        <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </p>
-      ) : null}
-      {message ? (
-        <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          {message}
-        </p>
-      ) : null}
+      {error ? <AlertBanner>{error}</AlertBanner> : null}
+      {message ? <AlertBanner tone="success">{message}</AlertBanner> : null}
 
       <SectionCard
         icon={User}
@@ -644,7 +630,7 @@ export default function SettingsPage() {
             type="button"
             variant="outline"
             size="sm"
-            className="rounded-xl bg-white"
+            className="bg-white"
             disabled
             title="Profile editing coming soon"
           >
@@ -654,7 +640,7 @@ export default function SettingsPage() {
         }
       >
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-surface/40 px-3.5 py-3">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-surface/40 px-3.5 py-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-faint text-brand-deep">
               <User className="h-4 w-4" aria-hidden />
             </div>
@@ -665,7 +651,7 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-surface/40 px-3.5 py-3">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-surface/40 px-3.5 py-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-faint text-brand-deep">
               <Mail className="h-4 w-4" aria-hidden />
             </div>
@@ -676,37 +662,29 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-surface/40 px-3.5 py-3">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-surface/40 px-3.5 py-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-faint text-brand-deep">
               <Send className="h-4 w-4" aria-hidden />
             </div>
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">Telegram</p>
               {telegramLinked ? (
-                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-success">
-                  Linked
-                </span>
+                <StatusChip tone="success">Linked</StatusChip>
               ) : (
-                <span className="inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-warning">
-                  Not linked
-                </span>
+                <StatusChip tone="warning">Not linked</StatusChip>
               )}
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-surface/40 px-3.5 py-3">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-surface/40 px-3.5 py-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-faint text-brand-deep">
               <MessageCircle className="h-4 w-4" aria-hidden />
             </div>
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">WhatsApp</p>
               {whatsappLinked ? (
-                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-success">
-                  Linked
-                </span>
+                <StatusChip tone="success">Linked</StatusChip>
               ) : (
-                <span className="inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-warning">
-                  Not linked
-                </span>
+                <StatusChip tone="warning">Not linked</StatusChip>
               )}
             </div>
           </div>
@@ -794,7 +772,7 @@ export default function SettingsPage() {
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface/30 px-3.5 py-3">
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface/30 px-3.5 py-3">
             <GoldCheck
               checked={prefs.privacy_local_ai_preferred}
               onChange={(next) =>
@@ -814,7 +792,7 @@ export default function SettingsPage() {
             </span>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface/30 px-3.5 py-3">
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface/30 px-3.5 py-3">
             <GoldCheck
               checked={prefs.important_only !== false}
               onChange={(next) =>
@@ -845,7 +823,7 @@ export default function SettingsPage() {
           {notificationOptions.map(({ key, label, icon: Icon }) => (
             <label
               key={key}
-              className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface/30 px-3.5 py-3"
+              className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface/30 px-3.5 py-3"
             >
               <GoldCheck
                 checked={prefs.notifications[key]}
@@ -871,7 +849,7 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        <div className="mt-5 max-w-xs">
+        <div className="mt-5 grid gap-4 sm:grid-cols-3">
           <FieldShell label="Daily briefing time" htmlFor="briefing">
             <div className="relative">
               <Clock3 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -897,6 +875,73 @@ export default function SettingsPage() {
               </Select>
             </div>
           </FieldShell>
+          <FieldShell label="Working hours start" htmlFor="work_start">
+            <Input
+              id="work_start"
+              type="time"
+              value={prefs.notifications.working_hours_start}
+              onChange={(e) =>
+                setPrefs({
+                  ...prefs,
+                  notifications: {
+                    ...prefs.notifications,
+                    working_hours_start: e.target.value,
+                  },
+                })
+              }
+            />
+          </FieldShell>
+          <FieldShell label="Working hours end" htmlFor="work_end">
+            <Input
+              id="work_end"
+              type="time"
+              value={prefs.notifications.working_hours_end}
+              onChange={(e) =>
+                setPrefs({
+                  ...prefs,
+                  notifications: {
+                    ...prefs.notifications,
+                    working_hours_end: e.target.value,
+                  },
+                })
+              }
+            />
+          </FieldShell>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        icon={Mail}
+        title="Sender lists"
+        description="VIP senders, trusted organisations, and ignored senders. Lists guide scoring; they do not make every message critical."
+      >
+        <div className="grid gap-4 lg:grid-cols-3">
+          {(
+            [
+              ["important_senders", "Important senders"],
+              ["trusted_organisations", "Trusted organisations"],
+              ["ignored_senders", "Ignored senders"],
+            ] as const
+          ).map(([key, label]) => (
+            <FieldShell key={key} label={label} htmlFor={key}>
+              <textarea
+                id={key}
+                rows={5}
+                value={(prefs[key] || []).join("\n")}
+                onChange={(e) =>
+                  setPrefs({
+                    ...prefs,
+                    [key]: e.target.value
+                      .split(/[\n,]/)
+                      .map((s) => s.trim().toLowerCase())
+                      .filter(Boolean),
+                  })
+                }
+                placeholder="one email or domain per line"
+                className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-navy focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+              />
+            </FieldShell>
+          ))}
         </div>
       </SectionCard>
 
@@ -910,7 +955,7 @@ export default function SettingsPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="rounded-xl bg-white"
+              className="bg-white"
               disabled={unlinking}
               onClick={() => void unlinkTelegram()}
             >
@@ -925,7 +970,7 @@ export default function SettingsPage() {
         }
       >
         <div className="space-y-5">
-          <div className="rounded-xl border border-border bg-surface/30 p-4">
+          <div className="rounded-lg border border-border bg-surface/30 p-4">
             <p className="text-sm font-medium text-navy">Bot credentials</p>
             <p className="mt-1 text-xs text-muted-foreground">
               Create a bot with <code>@BotFather</code> → /newbot, then paste the
@@ -961,7 +1006,6 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 size="sm"
-                className="rounded-xl"
                 disabled={savingBot}
                 onClick={() => void saveBotCredentials()}
               >
@@ -973,7 +1017,7 @@ export default function SettingsPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-xl bg-white"
+                  className="bg-white"
                   disabled={clearingBot}
                   onClick={() => void clearBotCredentials()}
                 >
@@ -1003,7 +1047,7 @@ export default function SettingsPage() {
           </div>
 
           {telegramLinked ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
               <span className="inline-flex h-2 w-2 rounded-full bg-success" />
               <span>
                 Chat linked
@@ -1033,14 +1077,14 @@ export default function SettingsPage() {
                 </li>
               </ol>
               <div className="flex flex-wrap items-center gap-2">
-                <p className="rounded-xl bg-surface px-4 py-3 font-mono text-lg tracking-[0.2em] text-navy">
+                <p className="rounded-lg bg-surface px-4 py-3 font-mono text-lg tracking-[0.2em] text-navy">
                   {telegramLink.link_code}
                 </p>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-xl bg-white"
+                  className="bg-white"
                   onClick={() => void copyLinkCode()}
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -1050,7 +1094,7 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <a
                   href={telegramLink.deep_link}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-soft"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-deep"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -1071,7 +1115,7 @@ export default function SettingsPage() {
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-white px-4 py-3">
               <p className="text-sm text-muted-foreground">
                 After saving bot credentials, generate a one-time code to link
                 your Telegram chat.
@@ -1080,7 +1124,7 @@ export default function SettingsPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="rounded-xl border-brand/40 bg-white text-brand-deep hover:bg-brand-faint"
+                className="border-brand/40 bg-white text-brand-deep hover:bg-brand-faint"
                 disabled={linking || !telegramStatus?.configured}
                 onClick={() => void loadTelegramLink()}
               >
@@ -1106,7 +1150,7 @@ export default function SettingsPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="rounded-xl bg-white"
+              className="bg-white"
               disabled={unlinkingWa}
               onClick={() => void unlinkWhatsApp()}
             >
@@ -1121,7 +1165,7 @@ export default function SettingsPage() {
         }
       >
         <div className="space-y-5">
-          <div className="rounded-xl border border-border bg-surface/30 p-4">
+          <div className="rounded-lg border border-border bg-surface/30 p-4">
             <p className="text-sm font-medium text-navy">Cloud API credentials</p>
             <p className="mt-1 text-xs text-muted-foreground">
               From Meta Developer → WhatsApp → API Setup: copy the permanent
@@ -1156,7 +1200,6 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 size="sm"
-                className="rounded-xl"
                 disabled={savingWa}
                 onClick={() => void saveWhatsAppCredentials()}
               >
@@ -1172,7 +1215,7 @@ export default function SettingsPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-xl bg-white"
+                  className="bg-white"
                   disabled={clearingWa}
                   onClick={() => void clearWhatsAppCredentials()}
                 >
@@ -1202,7 +1245,7 @@ export default function SettingsPage() {
           </div>
 
           {whatsappLinked ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
               <span className="inline-flex h-2 w-2 rounded-full bg-success" />
               <span>
                 Linked to{" "}
@@ -1213,9 +1256,9 @@ export default function SettingsPage() {
               </span>
             </div>
           ) : (
-            <div className="space-y-4 rounded-xl border border-border bg-white p-4">
+            <div className="space-y-4 rounded-lg border border-border bg-white p-4">
               {!whatsappStatus?.configured ? (
-                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
                   Save Cloud API credentials above first. Then you can enter
                   your personal WhatsApp number and send a one-time code — no
                   .env required.
@@ -1256,7 +1299,7 @@ export default function SettingsPage() {
               </div>
               {whatsappStatus?.verification_code ||
               whatsappStatus?.debug_code ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
                   <p className="font-medium">
                     {whatsappStatus.delivery_ok === false
                       ? "WhatsApp delivery failed — use this code"
@@ -1277,7 +1320,7 @@ export default function SettingsPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-xl border-brand/40 bg-white text-brand-deep hover:bg-brand-faint"
+                  className="border-brand/40 bg-white text-brand-deep hover:bg-brand-faint"
                   disabled={
                     startingWaLink ||
                     !whatsappStatus?.configured ||
@@ -1302,7 +1345,6 @@ export default function SettingsPage() {
                 <Button
                   type="button"
                   size="sm"
-                  className="rounded-xl"
                   disabled={
                     verifyingWa ||
                     (!whatsappStatus?.pending_verification &&
@@ -1336,10 +1378,34 @@ export default function SettingsPage() {
         </div>
       </SectionCard>
 
+      <SectionCard
+        icon={Users}
+        title="Team"
+        description="Invite an assistant after you grant access. Sharing starts only when the mailbox owner invites them."
+      >
+        <TeamPanel />
+      </SectionCard>
+
+      <SectionCard
+        icon={History}
+        title="Activity"
+        description="See who opened which thread and who completed or escalated work."
+      >
+        <ActivityPanel />
+      </SectionCard>
+
+      <SectionCard
+        icon={Shield}
+        title="Security"
+        description="Authenticator MFA and signed-in sessions."
+      >
+        <SecurityPanel />
+      </SectionCard>
+
       <div className="flex justify-end pb-2">
         <Button
           type="button"
-          className="rounded-xl bg-gradient-to-r from-brand to-brand-deep px-6 shadow-panel hover:from-brand-soft hover:to-brand"
+          className="px-6"
           onClick={() => void save()}
           disabled={saving}
         >

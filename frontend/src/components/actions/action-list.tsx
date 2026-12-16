@@ -5,6 +5,7 @@ import { Check, ListTodo, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import type { ActionItem } from "@/lib/types";
 import { formatDate, priorityColor } from "@/lib/utils";
 
@@ -14,12 +15,14 @@ export function ActionList({
   error,
   onComplete,
   onDismiss,
+  onSnooze,
 }: {
   actions: ActionItem[];
   loading?: boolean;
   error?: string | null;
   onComplete?: (id: string) => void;
   onDismiss?: (id: string) => void;
+  onSnooze?: (id: string) => void;
 }) {
   if (loading) {
     return (
@@ -30,11 +33,7 @@ export function ActionList({
   }
 
   if (error) {
-    return (
-      <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-        {error}
-      </p>
-    );
+    return <AlertBanner>{error}</AlertBanner>;
   }
 
   if (!actions.length) {
@@ -81,7 +80,7 @@ export function ActionList({
                 ) : null}
                 <Link
                   href={`/dashboard/emails/${action.email_id}`}
-                  className="font-medium text-brand hover:underline"
+                  className="font-medium text-brand-deep hover:underline"
                 >
                   View email
                 </Link>
@@ -105,6 +104,17 @@ export function ActionList({
                     >
                       <Check className="h-3.5 w-3.5" />
                       Complete
+                    </Button>
+                  ) : null}
+                  {onSnooze ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1"
+                      onClick={() => onSnooze(action.id)}
+                    >
+                      Snooze
                     </Button>
                   ) : null}
                   {onDismiss ? (

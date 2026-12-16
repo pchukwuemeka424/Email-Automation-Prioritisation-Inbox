@@ -69,8 +69,8 @@ export default function TermsPage() {
                 confidential and for activity on your account.
               </li>
               <li>
-                Each person uses their own account. Mailboxes are never shared
-                between users.
+                Each person uses their own account. An assistant can view an
+                executive mailbox only after the mailbox owner grants access.
               </li>
               <li>
                 You must provide accurate account information and use the

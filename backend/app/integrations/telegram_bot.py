@@ -75,16 +75,34 @@ class TelegramBot:
     async def get_me(self) -> dict[str, Any]:
         return await self._call("getMe")
 
-    async def send_message(self, chat_id: int | str, text: str, parse_mode: str = "HTML") -> dict[str, Any]:
-        return await self._call(
-            "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": text[:4000],
-                "parse_mode": parse_mode,
-                "disable_web_page_preview": True,
-            },
-        )
+    async def send_message(
+        self,
+        chat_id: int | str,
+        text: str,
+        parse_mode: str = "HTML",
+        reply_markup: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text[:4000],
+            "parse_mode": parse_mode,
+            "disable_web_page_preview": True,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        return await self._call("sendMessage", payload)
+
+
+def action_keyboard(action_id: str) -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Done", "callback_data": f"act:done:{action_id}"},
+                {"text": "Snooze 1d", "callback_data": f"act:snooze:{action_id}"},
+                {"text": "Dismiss", "callback_data": f"act:dismiss:{action_id}"},
+            ]
+        ]
+    }
 
     async def answer_callback(self, callback_query_id: str, text: str | None = None) -> dict[str, Any]:
         return await self._call(

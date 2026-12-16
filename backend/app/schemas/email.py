@@ -52,6 +52,9 @@ class EmailDetail(EmailListItem):
     conversation_id: str | None = None
     detected_actions: list[dict[str, Any]] = []
     extracted_deadlines: list[dict[str, Any]] = []
+    body_redacted: bool = False
+    suggested_reply: str | None = None
+    user_corrections: list[str] = []
 
 
 class EmailFilters(BaseModel):

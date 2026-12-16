@@ -14,15 +14,18 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.core.config import get_settings
+from app.core.field_crypto import decrypt_email_doc, encrypt_field
 from app.core.logging import get_logger
 from app.models.enums import (
     ActionStatus,
     Classification,
+    ConversationStatus,
     DeliveryStatus,
     NotificationChannel,
     NotificationType,
     ProcessingStatus,
 )
+from app.services.conversation_status import infer_thread_state
 from app.schemas.ai import AIClassificationResult
 from app.services.action_detection import infer_requires_action, merge_action_from_ai
 from app.services.reminder_service import notification_channels
@@ -62,10 +65,23 @@ async def process_email(
     )
 
     try:
+        email_doc = decrypt_email_doc(email_doc) or email_doc
         sender = email_doc.get("sender") or {}
         sender_email = (sender.get("email") or "").lower()
         subject = email_doc.get("subject") or ""
         body = email_doc.get("body_text") or ""
+        correction_kinds = {
+            c.get("kind")
+            async for c in db.corrections.find(
+                {
+                    "user_id": ObjectId(user_id) if ObjectId.is_valid(user_id) else user["_id"],
+                    "$or": [
+                        {"email_id": email_id},
+                        {"sender_email": sender_email, "kind": {"$in": ["always_vip", "not_important"]}},
+                    ],
+                }
+            )
+        }
         ignored = [s.lower() for s in prefs.get("ignored_senders") or []]
         important = [s.lower() for s in prefs.get("important_senders") or []]
         trusted = [s.lower() for s in prefs.get("trusted_organisations") or []]
@@ -73,8 +89,10 @@ async def process_email(
         is_ignored = sender_email in ignored or any(
             sender_email.endswith("@" + d.lstrip("@")) for d in ignored if "@" not in d or d.startswith("@")
         )
-        is_important = sender_email in important
+        is_important = sender_email in important or "always_vip" in correction_kinds
         is_trusted = any(t in sender_email for t in trusted)
+        if "not_important" in correction_kinds:
+            is_ignored = True
 
         # Cheap pre-filter: skip spam/promo/newsletter before LLM
         heuristics = apply_marketing_heuristics(
@@ -92,7 +110,9 @@ async def process_email(
                     "$set": {
                         "classification": Classification.UNIMPORTANT.value,
                         "priority_score": 0,
-                        "ai_summary": "Skipped — promotional, newsletter, or ignored sender.",
+                        "ai_summary": encrypt_field(
+                            "Skipped — promotional, newsletter, or ignored sender."
+                        ),
                         "classification_explanation": [
                             "Excluded by important-only pre-filter (no AI run)."
                         ],
@@ -217,6 +237,10 @@ async def process_email(
             is_ignored_sender=is_ignored,
             conversation_escalation=escalation,
             email_received_at=email_doc.get("received_at"),
+            correction_not_important="not_important" in correction_kinds,
+            correction_always_vip="always_vip" in correction_kinds,
+            correction_wrong_deadline="wrong_deadline" in correction_kinds,
+            correction_not_action="not_action" in correction_kinds,
         )
 
         # Persist AI log
@@ -237,8 +261,10 @@ async def process_email(
         # already surfaces MEDIUM/LOW mail; gating follow-ups to HIGH (75+) left
         # Needs Action / Upcoming empty even when the model described an obligation.
         track_obligations = breakdown.category != Classification.UNIMPORTANT
-        requires_action = track_obligations and infer_requires_action(
-            ai_result, subject=subject, body=body
+        requires_action = (
+            track_obligations
+            and "not_action" not in correction_kinds
+            and infer_requires_action(ai_result, subject=subject, body=body)
         )
 
         # Update email
@@ -248,7 +274,7 @@ async def process_email(
                 "$set": {
                     "classification": breakdown.category.value,
                     "priority_score": breakdown.final_score,
-                    "ai_summary": ai_result.summary,
+                    "ai_summary": encrypt_field(ai_result.summary),
                     "classification_explanation": ai_result.reasoning
                     + (
                         [breakdown.override_reason]
@@ -340,6 +366,38 @@ async def process_email(
             priority=breakdown.final_score,
             deadline=deadline_dt,
             outstanding_action_ids=outstanding,
+        )
+        action_docs = []
+        for raw_id in outstanding:
+            if ObjectId.is_valid(str(raw_id)):
+                found = await db.actions.find_one({"_id": ObjectId(str(raw_id))})
+                if found:
+                    action_docs.append(found)
+        thread_state = infer_thread_state(
+            outstanding_actions=action_docs,
+            requires_action=requires_action,
+            action_type=ai_result.action_type.value if ai_result.action_type else None,
+        )
+        conv_status = ConversationStatus.WAITING if thread_state["status"] == "waiting" else ConversationStatus.OPEN
+        await update_conversation_intelligence(
+            db,
+            conv["_id"],
+            summary=ai_result.summary,
+            latest_development=ai_result.summary,
+            original_request=ai_result.action_description or ai_result.summary,
+            priority=breakdown.final_score,
+            deadline=deadline_dt,
+            outstanding_action_ids=outstanding,
+            status=conv_status,
+        )
+        await db.conversations.update_one(
+            {"_id": conv["_id"]},
+            {
+                "$set": {
+                    "waiting_on": thread_state.get("waiting_on"),
+                    "suggested_status": thread_state.get("suggested_status"),
+                }
+            },
         )
 
         # Notifications
@@ -501,6 +559,7 @@ async def reconcile_email_intelligence(
     user: dict[str, Any],
 ) -> dict[str, Any]:
     """Re-derive actions, deadlines, and in-app alerts from stored AI output."""
+    email_doc = decrypt_email_doc(email_doc) or email_doc
     if email_doc.get("intelligence_schema") == INTELLIGENCE_SCHEMA:
         return {"email_id": str(email_doc["_id"]), "skipped": True}
 

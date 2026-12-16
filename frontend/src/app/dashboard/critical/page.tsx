@@ -46,8 +46,9 @@ export default function CriticalEmailsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageIntro
+        eyebrow="Attention"
         title="Critical"
         description="Immediate-attention mail scored 90+ by AI."
       />

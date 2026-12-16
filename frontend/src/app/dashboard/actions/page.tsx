@@ -3,60 +3,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
-  ClipboardList,
   Clock3,
   Flag,
   Layers,
-  SlidersHorizontal,
 } from "lucide-react";
 import { ActionCards } from "@/components/actions/action-cards";
+import { PageIntro } from "@/components/shared/page-intro";
 import { Pagination } from "@/components/shared/pagination";
+import { StatTile } from "@/components/shared/stat-tile";
 import { Select } from "@/components/ui/select";
 import { useActions } from "@/hooks/use-actions";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { ActionQueryParams, ActionStatus } from "@/lib/types";
 
-type TabId = "all" | "reply" | "other" | "completed";
-
-function MetricCard({
-  value,
-  label,
-  icon: Icon,
-  tone,
-}: {
-  value: number | string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  tone: string;
-}) {
-  return (
-    <div className="flex items-center gap-4 rounded-2xl border border-border bg-white p-4 shadow-card">
-      <div
-        className={cn(
-          "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl",
-          tone
-        )}
-      >
-        <Icon className="h-5 w-5" aria-hidden />
-      </div>
-      <div>
-        <p className="text-2xl font-bold tabular-nums text-navy">{value}</p>
-        <p className="text-sm text-muted-foreground">{label}</p>
-      </div>
-    </div>
-  );
-}
+type TabId = "all" | "reply" | "other" | "overdue" | "snoozed" | "completed";
 
 export default function ActionsPage() {
   const [tab, setTab] = useState<TabId>("all");
   const [priority, setPriority] = useState("");
   const [status, setStatus] = useState<ActionStatus | "">("pending");
+  const [selected, setSelected] = useState<string[]>([]);
   const [counts, setCounts] = useState({
     pending: 0,
     completed: 0,
     reply: 0,
     other: 0,
+    overdue: 0,
   });
   const [countsLoading, setCountsLoading] = useState(true);
 
@@ -82,6 +55,12 @@ export default function ActionsPage() {
         exclude_action_type: "REPLY_REQUIRED",
       };
     }
+    if (tab === "overdue") {
+      return { ...base, overdue: true };
+    }
+    if (tab === "snoozed") {
+      return { ...base, include_snoozed: true, status: "pending" };
+    }
     return {
       ...base,
       status: (status || "pending") as ActionStatus,
@@ -101,13 +80,18 @@ export default function ActionsPage() {
     setParams,
     complete,
     dismiss,
+    start,
+    snooze,
+    saveNotes,
+    verifyDeadline,
+    bulk,
     reload,
   } = useActions(listParams);
 
   const refreshCounts = useCallback(async () => {
     setCountsLoading(true);
     try {
-      const [pending, completed, reply, other] = await Promise.all([
+      const [pending, completed, reply, other, overdue] = await Promise.all([
         api.actions({ status: "pending", page: 1, page_size: 1 }),
         api.actions({ status: "completed", page: 1, page_size: 1 }),
         api.actions({
@@ -122,12 +106,14 @@ export default function ActionsPage() {
           page: 1,
           page_size: 1,
         }),
+        api.actions({ overdue: true, page: 1, page_size: 1 }),
       ]);
       setCounts({
         pending: pending.total || 0,
         completed: completed.total || 0,
         reply: reply.total || 0,
         other: other.total || 0,
+        overdue: overdue.total || 0,
       });
     } catch {
       /* keep previous */
@@ -151,52 +137,45 @@ export default function ActionsPage() {
     label: string;
     count: number;
   }[] = [
-    { id: "all", label: "All Actions", count: counts.pending },
-    { id: "reply", label: "Reply Required", count: counts.reply },
-    { id: "other", label: "Other Action", count: counts.other },
+    { id: "all", label: "All actions", count: counts.pending },
+    { id: "reply", label: "Reply required", count: counts.reply },
+    { id: "other", label: "Other action", count: counts.other },
+    { id: "overdue", label: "Overdue", count: counts.overdue },
+    { id: "snoozed", label: "Snoozed", count: 0 },
     { id: "completed", label: "Completed", count: counts.completed },
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex items-start gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-faint text-brand-deep">
-          <ClipboardList className="h-5 w-5" aria-hidden />
-        </div>
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-navy">
-            Actions
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground sm:text-base">
-            Follow-ups detected on important mail that still need your attention.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageIntro
+        eyebrow="Follow-up"
+        title="Actions"
+        description="Follow-ups detected on important mail that still need attention."
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
+        <StatTile
           value={countsLoading ? "—" : counts.pending}
-          label="Pending Actions"
+          label="Pending actions"
           icon={Clock3}
-          tone="bg-brand-faint text-brand-deep"
         />
-        <MetricCard
+        <StatTile
           value={countsLoading ? "—" : counts.completed}
           label="Completed"
           icon={CheckCircle2}
-          tone="bg-emerald-50 text-success"
+          tone="success"
         />
-        <MetricCard
+        <StatTile
           value={countsLoading ? "—" : counts.reply}
-          label="Reply Required"
+          label="Reply required"
           icon={Flag}
-          tone="bg-red-50 text-accent-red"
+          tone="danger"
         />
-        <MetricCard
+        <StatTile
           value={countsLoading ? "—" : counts.other}
-          label="Other Actions"
+          label="Other actions"
           icon={Layers}
-          tone="bg-violet-50 text-accent-purple"
+          tone="neutral"
         />
       </div>
 
@@ -210,17 +189,17 @@ export default function ActionsPage() {
                 type="button"
                 onClick={() => setTab(id)}
                 className={cn(
-                  "inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium transition-colors",
+                  "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                   active
-                    ? "bg-brand text-white shadow-panel"
+                    ? "bg-navy text-white"
                     : "border border-border bg-white text-navy hover:bg-surface"
                 )}
               >
                 {label}
                 <span
                   className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-                    active ? "bg-white/20" : "bg-surface text-muted-foreground"
+                    "rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                    active ? "bg-white/15" : "bg-surface text-muted-foreground"
                   )}
                 >
                   {count}
@@ -232,7 +211,8 @@ export default function ActionsPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Select
-            className="h-9 w-auto min-w-[8.5rem] rounded-full bg-white px-3 text-sm"
+            aria-label="Priority filter"
+            className="h-9 w-auto min-w-[8.5rem] bg-white px-3 text-sm"
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
           >
@@ -242,7 +222,8 @@ export default function ActionsPage() {
             <option value="20">Low (20+)</option>
           </Select>
           <Select
-            className="h-9 w-auto min-w-[9rem] rounded-full bg-white px-3 text-sm"
+            aria-label="Status filter"
+            className="h-9 w-auto min-w-[9rem] bg-white px-3 text-sm"
             value={status}
             onChange={(e) => setStatus(e.target.value as ActionStatus | "")}
             disabled={tab === "completed"}
@@ -253,21 +234,55 @@ export default function ActionsPage() {
             <option value="dismissed">Dismissed</option>
             <option value="">Any status</option>
           </Select>
-          <button
-            type="button"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-white text-slate-500 hover:bg-surface hover:text-navy"
-            aria-label="Filters"
-            title="Filters"
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-          </button>
         </div>
       </div>
 
+      {selected.length ? (
+        <div className="panel flex flex-wrap items-center gap-2 px-4 py-3">
+          <p className="text-sm text-navy">{selected.length} selected</p>
+          <button
+            type="button"
+            className="rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white"
+            onClick={async () => {
+              await bulk(selected, "completed");
+              setSelected([]);
+              void refreshCounts();
+            }}
+          >
+            Complete selected
+          </button>
+          <button
+            type="button"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-navy"
+            onClick={async () => {
+              await bulk(selected, "dismissed");
+              setSelected([]);
+              void refreshCounts();
+            }}
+          >
+            Dismiss selected
+          </button>
+        </div>
+      ) : null}
+
       <ActionCards
-        actions={actions}
+        actions={
+          tab === "snoozed"
+            ? actions.filter(
+                (a) =>
+                  a.snoozed_until &&
+                  new Date(a.snoozed_until).getTime() > Date.now()
+              )
+            : actions
+        }
         loading={loading}
         error={error}
+        selectedIds={selected}
+        onToggleSelect={(id) =>
+          setSelected((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+          )
+        }
         onComplete={async (id) => {
           await complete(id);
           void refreshCounts();
@@ -277,6 +292,20 @@ export default function ActionsPage() {
           await dismiss(id);
           void refreshCounts();
           void reload();
+        }}
+        onStart={async (id) => {
+          await start(id);
+          void refreshCounts();
+        }}
+        onSnooze={async (id, days) => {
+          await snooze(id, days);
+          void refreshCounts();
+        }}
+        onSaveNotes={async (id, notes) => {
+          await saveNotes(id, notes);
+        }}
+        onVerifyDeadline={async (id, deadline) => {
+          await verifyDeadline(id, deadline);
         }}
       />
 

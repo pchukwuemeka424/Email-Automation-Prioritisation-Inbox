@@ -45,7 +45,7 @@ export function Pagination({
   if (total === 0 && totalPages <= 1) return null;
 
   return (
-    <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-border bg-white px-4 py-3 shadow-card sm:flex-row sm:items-center sm:justify-between">
+    <div className="panel mt-4 flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span>
           Showing{" "}
@@ -79,7 +79,7 @@ export function Pagination({
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 rounded-lg px-2"
+          className="h-8 px-2"
           disabled={safePage <= 1}
           onClick={() => onPageChange(safePage - 1)}
           aria-label="Previous page"
@@ -103,7 +103,7 @@ export function Pagination({
               className={cn(
                 "inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm font-medium tabular-nums transition-colors",
                 item === safePage
-                  ? "bg-brand text-white"
+                  ? "bg-navy text-white"
                   : "text-navy hover:bg-surface"
               )}
               aria-current={item === safePage ? "page" : undefined}
@@ -117,7 +117,7 @@ export function Pagination({
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 rounded-lg px-2"
+          className="h-8 px-2"
           disabled={safePage >= totalPages}
           onClick={() => onPageChange(safePage + 1)}
           aria-label="Next page"

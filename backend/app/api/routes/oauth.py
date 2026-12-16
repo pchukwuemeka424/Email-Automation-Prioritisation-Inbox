@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser, Database, audit_log
+from app.services.access import require_mailbox_owner, resolve_access
 from app.core.config import get_settings
 from app.core.security import encrypt_token, generate_oauth_state
 from app.integrations.gmail_client import GmailReadOnlyClient
@@ -110,6 +111,7 @@ async def google_exchange(data: GoogleExchangeRequest, db: Database):
 @router.get("/gmail/start", response_model=OAuthStartResponse)
 async def gmail_start(user: CurrentUser, db: Database):
     """Authenticated: connect an additional Gmail mailbox."""
+    require_mailbox_owner(await resolve_access(db, user))
     settings = _require_google_configured()
     validate_gmail_scopes(settings.gmail_scope_list)
     state = await _store_state(
@@ -252,6 +254,7 @@ async def gmail_callback(
 
 @router.get("/outlook/start", response_model=OAuthStartResponse)
 async def outlook_start(user: CurrentUser, db: Database):
+    require_mailbox_owner(await resolve_access(db, user))
     settings = get_settings()
     if not settings.microsoft_client_id or not settings.microsoft_client_secret:
         raise HTTPException(400, detail="Outlook OAuth not configured")
@@ -371,7 +374,8 @@ async def outlook_callback(
 
 @router.get("/accounts", response_model=list[EmailAccountResponse])
 async def list_accounts(user: CurrentUser, db: Database):
-    accounts = await db.email_accounts.find({"user_id": user["_id"]}).to_list(50)
+    scope = await resolve_access(db, user)
+    accounts = await db.email_accounts.find({"user_id": scope.owner_id}).to_list(50)
     return [
         EmailAccountResponse(
             id=str(a["_id"]),
@@ -390,26 +394,72 @@ async def list_accounts(user: CurrentUser, db: Database):
 
 @router.delete("/accounts/{account_id}")
 async def disconnect_account(account_id: str, user: CurrentUser, db: Database):
+    require_mailbox_owner(await resolve_access(db, user))
     if not ObjectId.is_valid(account_id):
         raise HTTPException(400, detail="Invalid account id")
-    result = await db.email_accounts.delete_one(
-        {"_id": ObjectId(account_id), "user_id": user["_id"]}
-    )
-    if result.deleted_count == 0:
+    oid = ObjectId(account_id)
+    account = await db.email_accounts.find_one({"_id": oid, "user_id": user["_id"]})
+    if not account:
         raise HTTPException(404, detail="Account not found")
+
+    email_docs = await db.emails.find(
+        {"user_id": user["_id"], "account_id": oid}, {"_id": 1}
+    ).to_list(5000)
+    email_ids = [d["_id"] for d in email_docs]
+    email_id_strs = [str(i) for i in email_ids]
+    actions = await db.actions.find(
+        {
+            "user_id": user["_id"],
+            "$or": [
+                {"email_id": {"$in": email_ids}},
+                {"email_id": {"$in": email_id_strs}},
+            ],
+        },
+        {"_id": 1},
+    ).to_list(5000)
+    action_ids = [a["_id"] for a in actions]
+    if action_ids:
+        await db.notifications.delete_many(
+            {"user_id": user["_id"], "action_id": {"$in": action_ids}}
+        )
+    if email_ids:
+        await db.notifications.delete_many(
+            {"user_id": user["_id"], "email_id": {"$in": email_ids}}
+        )
+        await db.actions.delete_many(
+            {
+                "user_id": user["_id"],
+                "$or": [
+                    {"email_id": {"$in": email_ids}},
+                    {"email_id": {"$in": email_id_strs}},
+                ],
+            }
+        )
+        await db.emails.delete_many({"user_id": user["_id"], "account_id": oid})
+    await db.conversations.delete_many({"user_id": user["_id"], "account_id": oid})
+    await db.email_accounts.delete_one({"_id": oid, "user_id": user["_id"]})
     await audit_log(
         db,
         user_id=str(user["_id"]),
         operation="oauth_disconnect",
         resource="email_account",
         outcome="success",
-        metadata={"account_id": account_id},
+        metadata={
+            "account_id": account_id,
+            "emails_removed": len(email_ids),
+            "actions_removed": len(action_ids),
+        },
     )
-    return {"message": "Account disconnected"}
+    return {
+        "message": "Account disconnected",
+        "emails_removed": len(email_ids),
+        "actions_removed": len(action_ids),
+    }
 
 
 @router.post("/accounts/{account_id}/sync")
 async def trigger_sync(account_id: str, user: CurrentUser, db: Database):
+    require_mailbox_owner(await resolve_access(db, user))
     if not ObjectId.is_valid(account_id):
         raise HTTPException(400, detail="Invalid account id")
     account = await db.email_accounts.find_one(

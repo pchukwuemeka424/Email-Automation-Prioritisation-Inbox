@@ -8,6 +8,11 @@ class UserRole(StrEnum):
     ADMIN = "admin"
 
 
+class WorkspaceRole(StrEnum):
+    EXEC = "exec"
+    ASSISTANT = "assistant"
+
+
 class EmailProvider(StrEnum):
     GMAIL = "gmail"
     OUTLOOK = "outlook"

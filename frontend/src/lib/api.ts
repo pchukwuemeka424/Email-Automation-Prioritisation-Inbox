@@ -18,6 +18,7 @@ import type {
   PaginatedConversations,
   PaginatedEmails,
   PaginatedNotifications,
+  SearchResponse,
   TelegramLinkResponse,
   TelegramStatus,
   WhatsAppStatus,
@@ -25,6 +26,11 @@ import type {
   User,
   UserPreferences,
   UserPreferencesUpdate,
+  WorkspaceInfo,
+  ActivityItem,
+  DashboardHome,
+  ObligationBoard,
+  SessionItem,
 } from "@/lib/types";
 
 const API_BASE =
@@ -150,6 +156,110 @@ export const api = {
 
   me: () => apiFetch<User>("/auth/me"),
 
+  requestPasswordReset: (email: string) =>
+    apiFetch<{ message: string; debug_reset_url?: string | null }>(
+      "/auth/password-reset/request",
+      {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({ email }),
+      }
+    ),
+
+  confirmPasswordReset: (token: string, new_password: string) =>
+    apiFetch<{ message: string }>("/auth/password-reset/confirm", {
+      method: "POST",
+      skipAuth: true,
+      body: JSON.stringify({ token, new_password }),
+    }),
+
+  mfaSetup: () =>
+    apiFetch<{ secret: string; otpauth_url: string }>("/auth/mfa/setup", {
+      method: "POST",
+    }),
+
+  mfaEnable: (code: string) =>
+    apiFetch<User>("/auth/mfa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  mfaDisable: (code: string) =>
+    apiFetch<User>("/auth/mfa/disable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  sessions: () => apiFetch<SessionItem[]>("/auth/sessions"),
+
+  revokeSession: (jti: string) =>
+    apiFetch<{ message: string }>(`/auth/sessions/${encodeURIComponent(jti)}`, {
+      method: "DELETE",
+    }),
+
+  workspace: () => apiFetch<WorkspaceInfo>("/workspace"),
+
+  updateWorkspace: (body: { name?: string; share_full_body?: boolean }) =>
+    apiFetch<WorkspaceInfo>("/workspace", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  inviteAssistant: (email: string) =>
+    apiFetch<{ invite_code: string; email: string }>("/workspace/invites", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  acceptInvite: (code: string) =>
+    apiFetch<WorkspaceInfo>("/workspace/invites/accept", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  revokeMember: (id: string) =>
+    apiFetch<{ message: string }>(`/workspace/members/${id}`, {
+      method: "DELETE",
+    }),
+
+  activity: (params: { page?: number; page_size?: number } = {}) =>
+    apiFetch<{ items: ActivityItem[]; total: number }>(
+      `/workspace/activity${serializeParams(params)}`
+    ),
+
+  home: () => apiFetch<DashboardHome>("/dashboard/home"),
+
+  obligations: (days = 7) =>
+    apiFetch<ObligationBoard>(`/dashboard/obligations${serializeParams({ days })}`),
+
+  updateConversation: (id: string, status: string) =>
+    apiFetch(`/dashboard/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
+  suggestedReplyForEmail: (id: string) =>
+    apiFetch<{ suggested_reply: string }>(`/emails/${id}/suggested-reply`, {
+      method: "POST",
+    }),
+
+  suggestedReplyForAction: (id: string) =>
+    apiFetch<{ suggested_reply: string }>(`/actions/${id}/suggested-reply`, {
+      method: "POST",
+    }),
+
+  correctEmail: (id: string, kind: string, note?: string) =>
+    apiFetch<EmailDetail>(`/emails/${id}/corrections`, {
+      method: "POST",
+      body: JSON.stringify({ kind, note }),
+    }),
+
+  escalateAction: (id: string, note: string) =>
+    apiFetch<ActionItem>(`/actions/${id}/escalate`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    }),
+
   logout: () => {
     const refresh = getRefreshToken();
     return apiFetch<{ message: string }>("/auth/logout", {
@@ -176,17 +286,33 @@ export const api = {
 
   updateAction: (
     id: string,
-    body: { status?: ActionItem["status"]; notes?: string }
+    body: {
+      status?: ActionItem["status"];
+      notes?: string;
+      deadline?: string;
+      snoozed_until?: string | null;
+      clear_snooze?: boolean;
+      suggested_resolution?: boolean;
+    }
   ) =>
     apiFetch<ActionItem>(`/actions/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
 
-  conversations: (params: { page?: number; page_size?: number } = {}) =>
+  bulkActions: (ids: string[], status: ActionItem["status"]) =>
+    apiFetch<{ updated: number }>("/actions/bulk", {
+      method: "POST",
+      body: JSON.stringify({ ids, status }),
+    }),
+
+  conversations: (params: { page?: number; page_size?: number; status?: string; waiting_on?: string } = {}) =>
     apiFetch<PaginatedConversations>(
       `/dashboard/conversations${serializeParams(params)}`
     ),
+
+  search: (q: string) =>
+    apiFetch<SearchResponse>(`/dashboard/search${serializeParams({ q })}`),
 
   accounts: () => apiFetch<EmailAccount[]>("/oauth/accounts"),
 

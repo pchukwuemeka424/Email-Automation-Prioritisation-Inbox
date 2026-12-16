@@ -135,4 +135,18 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.password_reset_tokens.create_index("token_hash", unique=True)
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
 
+    # workspaces
+    await db.workspaces.create_index("owner_user_id", unique=True)
+    await db.workspace_members.create_index(
+        [("workspace_id", 1), ("user_id", 1)], unique=True
+    )
+    await db.workspace_members.create_index([("user_id", 1), ("status", 1)])
+    await db.workspace_invites.create_index("invite_code", unique=True)
+    await db.workspace_invites.create_index([("workspace_id", 1), ("email", 1), ("status", 1)])
+    await db.workspace_invites.create_index("expires_at")
+
+    await db.corrections.create_index([("user_id", 1), ("created_at", -1)])
+    await db.corrections.create_index([("user_id", 1), ("sender_email", 1), ("kind", 1)])
+    await db.corrections.create_index([("email_id", 1), ("kind", 1)])
+
     logger.info("mongodb_indexes_ensured")

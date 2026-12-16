@@ -9,7 +9,7 @@ export default function HomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    router.replace(hasStoredSession() ? "/dashboard/priority" : "/login");
+    router.replace(hasStoredSession() ? "/dashboard" : "/login");
   }, [router]);
 
   return (

@@ -78,7 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const dest =
         next && next.startsWith("/") && !next.startsWith("//")
           ? next
-          : "/dashboard/priority";
+          : "/dashboard";
       router.push(dest);
     },
     [router]
@@ -95,7 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setTokens(tokens.access_token, tokens.refresh_token);
       const me = await api.me();
       setUser(me);
-      router.push("/dashboard/priority");
+      router.push("/dashboard");
     },
     [router]
   );

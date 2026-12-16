@@ -18,19 +18,25 @@ import { useAuth } from "@/contexts/auth-context";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
+  { href: "/dashboard", label: "Home" },
   { href: "/dashboard/priority", label: "Inbox" },
   { href: "/dashboard/critical", label: "Critical" },
   { href: "/dashboard/actions", label: "Actions" },
+  { href: "/dashboard/obligations", label: "Obligations" },
   { href: "/dashboard/deadlines", label: "Deadlines" },
+  { href: "/dashboard/conversations", label: "Conversations" },
+  { href: "/dashboard/analytics", label: "Analytics" },
   { href: "/dashboard/accounts", label: "Accounts" },
   { href: "/dashboard/notifications", label: "Alerts" },
   { href: "/dashboard/settings", label: "Settings" },
 ] as const;
 
 const DESKTOP_NAV_ITEMS = [
+  ["/dashboard", "Home"],
   ["/dashboard/priority", "Inbox"],
   ["/dashboard/actions", "Actions"],
-  ["/dashboard/accounts", "Accounts"],
+  ["/dashboard/obligations", "Obligations"],
+  ["/dashboard/deadlines", "Deadlines"],
   ["/dashboard/settings", "Settings"],
 ] as const;
 
@@ -46,7 +52,7 @@ function initials(name?: string | null, email?: string | null): string {
 function isActivePath(pathname: string, href: string) {
   return (
     pathname === href ||
-    (href !== "/dashboard/priority" && pathname.startsWith(href))
+    (href !== "/dashboard" && href !== "/dashboard/priority" && pathname.startsWith(href))
   );
 }
 
@@ -59,6 +65,7 @@ export function CommandHeader() {
   const [query, setQuery] = useState("");
   const [mobileQuery, setMobileQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const firstMenuLinkRef = useRef<HTMLAnchorElement>(null);
   const wasMenuOpen = useRef(false);
@@ -122,13 +129,22 @@ export function CommandHeader() {
     setMenuOpen(false);
   }
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   function submitSearch(raw: string) {
     const q = raw.trim();
     closeMenu();
     router.push(
-      q
-        ? `/dashboard/priority?search=${encodeURIComponent(q)}`
-        : "/dashboard/priority"
+      q ? `/dashboard/search?q=${encodeURIComponent(q)}` : "/dashboard/search"
     );
   }
 
@@ -151,7 +167,7 @@ export function CommandHeader() {
         </button>
 
         <Link
-          href="/dashboard/priority"
+          href="/dashboard"
           className="flex min-w-0 shrink items-center gap-3"
           onClick={closeMenu}
         >
@@ -200,6 +216,7 @@ export function CommandHeader() {
             <span className="sr-only">Search</span>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search mail, actions, senders…"

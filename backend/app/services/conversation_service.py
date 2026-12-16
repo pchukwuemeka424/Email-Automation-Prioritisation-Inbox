@@ -85,7 +85,9 @@ async def update_conversation_intelligence(
         "outstanding_actions": outstanding_action_ids,
     }
     if summary:
-        updates["summary"] = summary
+        from app.core.field_crypto import encrypt_field
+
+        updates["summary"] = encrypt_field(summary)
     if latest_development:
         updates["latest_development"] = latest_development
     if original_request:
@@ -127,9 +129,12 @@ async def get_conversation_context(
     parts = []
     for e in reversed(emails):
         sender = (e.get("sender") or {}).get("email", "")
+        from app.core.field_crypto import decrypt_email_doc
+
+        decrypted = decrypt_email_doc(e) or e
         parts.append(
-            f"[{e.get('received_at')}] From {sender}: {e.get('subject')}\n"
-            f"{(e.get('ai_summary') or e.get('snippet') or '')[:300]}"
+            f"[{decrypted.get('received_at')}] From {sender}: {decrypted.get('subject')}\n"
+            f"{(decrypted.get('ai_summary') or decrypted.get('snippet') or '')[:300]}"
         )
     # Pending actions in thread
     conv = await db.conversations.find_one(

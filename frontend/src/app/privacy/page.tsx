@@ -70,7 +70,8 @@ export default function PrivacyPage() {
               We use this information solely to provide Inbox Sentinel features:
               authentication, mailbox sync, priority scoring, alerts, and
               related product functionality for the signed-in user. We do not
-              sell personal data. Mailboxes are never shared between users.
+              sell personal data. Mailbox intelligence is shared with an
+              assistant only after the mailbox owner grants access.
             </p>
           </section>
 

@@ -112,7 +112,9 @@ def create_password_reset_token(subject: str) -> str:
 
 
 def generate_mfa_secret() -> str:
-    return secrets.token_hex(20)
+    from app.core.totp import generate_totp_secret
+
+    return generate_totp_secret()
 
 
 def generate_oauth_state() -> str:

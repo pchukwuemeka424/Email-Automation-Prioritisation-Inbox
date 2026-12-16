@@ -175,44 +175,53 @@ class AIService:
 
     async def _invoke(self, user_msg: str) -> str:
         if self.provider == "ollama":
-            return await self._ollama(user_msg)
-        return await self._openai_compatible(user_msg)
+            return await self._ollama(user_msg, system=SYSTEM_PROMPT, json_mode=True)
+        return await self._openai_compatible(user_msg, system=SYSTEM_PROMPT, json_mode=True)
 
-    async def _ollama(self, user_msg: str) -> str:
+    async def generate_plain_text(self, *, system: str, user_msg: str) -> str:
+        """Generate free-form text. Never force JSON response mode."""
+        if self.provider == "ollama":
+            return await self._ollama(user_msg, system=system, json_mode=False)
+        return await self._openai_compatible(user_msg, system=system, json_mode=False)
+
+    async def _ollama(self, user_msg: str, *, system: str, json_mode: bool) -> str:
         url = f"{self.ollama_base.rstrip('/')}/api/chat"
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system},
                 {"role": "user", "content": user_msg},
             ],
             "stream": False,
-            "format": "json",
             "options": {"temperature": self.temperature},
         }
+        if json_mode:
+            payload["format"] = "json"
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
             data = resp.json()
             return data.get("message", {}).get("content", "")
 
-    async def _openai_compatible(self, user_msg: str) -> str:
+    async def _openai_compatible(self, user_msg: str, *, system: str, json_mode: bool) -> str:
         client = AsyncOpenAI(
             api_key=self.api_key or "not-needed",
             base_url=self.openai_base or None,
             timeout=self.timeout,
         )
-        resp = await client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
                 {"role": "user", "content": user_msg},
             ],
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            response_format={"type": "json_object"},
-        )
-        return resp.choices[0].message.content or "{}"
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+        }
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        resp = await client.chat.completions.create(**kwargs)
+        return resp.choices[0].message.content or ("" if not json_mode else "{}")
 
 
 async def generate_daily_briefing(stats: dict[str, Any], highlights: list[str]) -> str:
@@ -230,6 +239,7 @@ async def generate_daily_briefing(stats: dict[str, Any], highlights: list[str]) 
         f"Unimportant: {stats.get('unimportant_emails', 0)}",
         "",
         f"Outstanding actions: {stats.get('pending_actions', 0)}",
+        f"Overdue actions: {stats.get('overdue_actions', 0)}",
         "",
         f"Upcoming deadlines: {stats.get('upcoming_deadlines', 0)}",
         "",
@@ -238,4 +248,6 @@ async def generate_daily_briefing(stats: dict[str, Any], highlights: list[str]) 
         lines.append("Priority recommendation:")
         for h in highlights[:5]:
             lines.append(f"- {h}")
+    else:
+        lines.append("Nothing else needs you right now.")
     return "\n".join(lines)

@@ -11,14 +11,14 @@ export interface ButtonProps
 
 const variants: Record<NonNullable<ButtonProps["variant"]>, string> = {
   default:
-    "bg-brand text-white hover:bg-brand-soft focus-visible:ring-brand",
+    "bg-brand text-white hover:bg-brand-deep focus-visible:ring-brand",
   secondary:
     "bg-navy text-white hover:bg-navy-muted focus-visible:ring-navy",
   outline:
     "border border-border bg-white text-navy hover:bg-surface focus-visible:ring-brand",
   ghost: "text-navy hover:bg-surface focus-visible:ring-brand",
   destructive:
-    "bg-destructive text-white hover:bg-red-700 focus-visible:ring-destructive",
+    "bg-destructive text-white hover:bg-red-800 focus-visible:ring-destructive",
 };
 
 const sizes: Record<NonNullable<ButtonProps["size"]>, string> = {

@@ -45,7 +45,7 @@ export function EmailFilters({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
             id="search"
-            className="rounded-xl pl-9"
+            className="pl-9"
             placeholder="Subject or sender..."
             value={value.search}
             onChange={(e) => onChange({ ...value, search: e.target.value })}
@@ -58,7 +58,6 @@ export function EmailFilters({
         </Label>
         <Select
           id="classification"
-          className="rounded-xl"
           value={value.classification}
           onChange={(e) =>
             onChange({ ...value, classification: e.target.value })
@@ -77,7 +76,6 @@ export function EmailFilters({
         </Label>
         <Select
           id="min_priority"
-          className="rounded-xl"
           value={value.min_priority}
           onChange={(e) => onChange({ ...value, min_priority: e.target.value })}
         >
@@ -87,13 +85,13 @@ export function EmailFilters({
           <option value="45">45+ Medium</option>
         </Select>
       </div>
-      <Button type="submit" className="rounded-xl bg-navy hover:bg-navy-soft">
+      <Button type="submit" variant="secondary">
         Apply
       </Button>
       <Button
         type="button"
         variant="ghost"
-        className="rounded-xl text-brand hover:bg-brand-faint hover:text-brand"
+        className="text-brand-deep hover:bg-brand-faint hover:text-brand-deep"
         onClick={() => {
           onChange(EMPTY);
           onReset?.();

@@ -9,13 +9,18 @@ import {
   Mail,
   MoreHorizontal,
   RefreshCw,
-  Layers,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/contexts/auth-context";
 import type { EmailAccount, SyncStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
+import { PageIntro } from "@/components/shared/page-intro";
+import { PageLoading } from "@/components/shared/page-status";
+import { StatTile } from "@/components/shared/stat-tile";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { StatusChip } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 
 const AUTO_SYNC_ON_SECONDS = 300;
@@ -106,31 +111,9 @@ function OutlookMark({ className }: { className?: string }) {
   );
 }
 
-function MetricCard({
-  value,
-  label,
-  icon: Icon,
-}: {
-  value: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}) {
-  return (
-    <div className="flex items-center gap-4 rounded-2xl border border-border bg-white p-4 shadow-card">
-      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-faint text-brand-deep">
-        <Icon className="h-5 w-5" aria-hidden />
-      </div>
-      <div className="min-w-0">
-        <p className="truncate text-2xl font-bold tabular-nums text-navy">
-          {value}
-        </p>
-        <p className="text-sm text-muted-foreground">{label}</p>
-      </div>
-    </div>
-  );
-}
-
 function AccountsPageInner() {
+  const { user } = useAuth();
+  const assistant = user?.workspace_role === "assistant";
   const searchParams = useSearchParams();
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
   const [loading, setLoading] = useState(true);
@@ -296,60 +279,56 @@ function AccountsPageInner() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-faint text-brand-deep">
-            <Layers className="h-5 w-5" aria-hidden />
-          </div>
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-navy">
-              Accounts
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground sm:text-base">
-              Connect your own Gmail or Outlook with read-only OAuth. Only
-              mailboxes you link appear in this account.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 lg:pt-1">
-          <Button
-            type="button"
-            variant="outline"
-            className="rounded-xl border-border bg-white px-4"
-            onClick={() => connect("gmail")}
-            disabled={connecting !== null}
-          >
-            {connecting === "gmail" ? (
-              <Spinner className="h-4 w-4" />
-            ) : (
-              <>
-                <GoogleMark className="h-4 w-4" />
-                Connect Gmail
-              </>
-            )}
-          </Button>
-          <Button
-            type="button"
-            className="rounded-xl px-4"
-            onClick={() => connect("outlook")}
-            disabled={connecting !== null}
-          >
-            {connecting === "outlook" ? (
-              <Spinner className="h-4 w-4" />
-            ) : (
-              <>
-                <OutlookMark className="h-4 w-4" />
-                Connect Outlook
-              </>
-            )}
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageIntro
+        eyebrow="Mailboxes"
+        title="Accounts"
+        description={
+          assistant
+            ? "You can see the executive mailboxes. Connecting or disconnecting stays with the executive."
+            : "Connect Gmail or Outlook with read-only OAuth. Assistants never receive mailbox tokens."
+        }
+        action={
+          !assistant ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="border-border bg-white px-4"
+                onClick={() => connect("gmail")}
+                disabled={connecting !== null}
+              >
+                {connecting === "gmail" ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <>
+                    <GoogleMark className="h-4 w-4" />
+                    Connect Gmail
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                className="px-4"
+                onClick={() => connect("outlook")}
+                disabled={connecting !== null}
+              >
+                {connecting === "outlook" ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <>
+                    <OutlookMark className="h-4 w-4" />
+                    Connect Outlook
+                  </>
+                )}
+              </Button>
+            </div>
+          ) : null
+        }
+      />
 
       {googleConfigured === false ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <p className="font-medium">Google OAuth credentials required</p>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs">
             <li>Google Cloud Console → enable Gmail API</li>
@@ -377,40 +356,32 @@ function AccountsPageInner() {
         </div>
       ) : null}
 
-      {success ? (
-        <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          {success}
-        </p>
-      ) : null}
+      {success ? <AlertBanner tone="success">{success}</AlertBanner> : null}
 
-      {error ? (
-        <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </p>
-      ) : null}
+      {error ? <AlertBanner>{error}</AlertBanner> : null}
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <MetricCard
+        <StatTile
           value={loading ? "—" : String(overview.count)}
-          label="Connected Account"
+          label="Connected accounts"
           icon={Link2}
         />
-        <MetricCard
+        <StatTile
           value={loading ? "—" : syncLabel(overview.status)}
-          label="Sync Status"
+          label="Sync status"
           icon={RefreshCw}
         />
-        <MetricCard
+        <StatTile
           value={loading ? "—" : formatSyncStamp(overview.lastSync)}
-          label="Last Sync"
+          label="Last sync"
           icon={Mail}
         />
       </div>
 
-      <section className="rounded-2xl border border-border bg-white p-5 shadow-card sm:p-6">
+      <section className="panel p-5 sm:p-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-navy">
-            Connected Accounts ({loading ? "—" : accounts.length})
+          <h2 className="text-sm font-semibold text-navy">
+            Connected accounts ({loading ? "—" : accounts.length})
           </h2>
           <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-medium text-navy">
             <span>Auto Sync</span>
@@ -436,13 +407,15 @@ function AccountsPageInner() {
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-16">
-            <Spinner className="h-8 w-8" />
-          </div>
+          <PageLoading label="Loading accounts" />
         ) : !accounts.length ? (
           <EmptyState
             title="No accounts connected"
-            description="Use Connect Gmail or Connect Outlook to start syncing important mail."
+            description={
+              assistant
+                ? "The executive has not connected a mailbox yet."
+                : "Use Connect Gmail or Connect Outlook to start syncing important mail."
+            }
           />
         ) : (
           <ul className="space-y-4">
@@ -458,7 +431,7 @@ function AccountsPageInner() {
               return (
                 <li
                   key={account.id}
-                  className="relative rounded-2xl border border-border bg-surface/40 p-4 sm:p-5"
+                  className="relative rounded-xl border border-border bg-surface/40 p-4 sm:p-5"
                 >
                   <button
                     type="button"
@@ -471,7 +444,7 @@ function AccountsPageInner() {
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0 flex-1 space-y-3 pr-8">
                       <div className="flex items-start gap-3">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-white">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-white">
                           <ProviderMark className="h-6 w-6" />
                         </div>
                         <div className="min-w-0">
@@ -479,11 +452,11 @@ function AccountsPageInner() {
                             <p className="truncate text-base font-semibold text-navy">
                               {account.email_address}
                             </p>
-                            <span className="inline-flex items-center rounded-full bg-brand-faint px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-deep">
+                            <StatusChip>
                               {account.provider === "outlook"
                                 ? "Outlook"
                                 : "Gmail"}
-                            </span>
+                            </StatusChip>
                           </div>
                           <p className="mt-1.5 flex items-center gap-2 text-sm text-navy">
                             <span
@@ -515,11 +488,11 @@ function AccountsPageInner() {
                       ) : null}
                     </div>
 
+                    {!assistant ? (
                     <div className="flex flex-wrap items-center gap-2 lg:pt-1">
                       <Button
                         type="button"
                         size="sm"
-                        className="rounded-xl"
                         disabled={busy}
                         onClick={() => void syncNow(account.id)}
                       >
@@ -534,7 +507,7 @@ function AccountsPageInner() {
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="rounded-xl bg-white"
+                        className="bg-white"
                         disabled={busy}
                         onClick={() => void disconnect(account.id)}
                       >
@@ -542,6 +515,7 @@ function AccountsPageInner() {
                         Disconnect
                       </Button>
                     </div>
+                    ) : null}
                   </div>
                 </li>
               );
@@ -556,11 +530,7 @@ function AccountsPageInner() {
 export default function AccountsPage() {
   return (
     <Suspense
-      fallback={
-        <div className="flex justify-center py-16">
-          <Spinner className="h-8 w-8" />
-        </div>
-      }
+      fallback={<PageLoading label="Loading accounts" />}
     >
       <AccountsPageInner />
     </Suspense>

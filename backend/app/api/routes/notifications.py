@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 
 from app.api.deps import CurrentUser, Database
+from app.services.access import resolve_access
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -17,7 +18,8 @@ async def list_notifications(
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
 ):
-    query: dict[str, Any] = {"user_id": user["_id"]}
+    scope = await resolve_access(db, user)
+    query: dict[str, Any] = {**scope.owner_query}
     total = await db.notifications.count_documents(query)
     skip = (page - 1) * page_size
     items = []
@@ -37,6 +39,8 @@ async def list_notifications(
                 "scheduled_at": n.get("scheduled_at"),
                 "sent_at": n.get("sent_at"),
                 "payload": n.get("payload"),
+                "email_id": str(n["email_id"]) if n.get("email_id") else None,
+                "action_id": str(n["action_id"]) if n.get("action_id") else None,
                 "created_at": n.get("created_at"),
             }
         )

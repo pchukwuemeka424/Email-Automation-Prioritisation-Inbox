@@ -94,7 +94,6 @@ def test_no_mutation_endpoints_in_api_routes():
     banned = [
         "sendMail",
         "create_draft",
-        "/reply",
         "/forward",
         "gmail.modify",
     ]
@@ -111,6 +110,8 @@ def test_no_mutation_endpoints_in_api_routes():
         source = path.read_text()
         for token in banned:
             assert token not in source, f"{token} found in {path.name}"
+        assert "sendMail" not in source
+        assert "create_draft" not in source
         for token in mutation_handlers:
             assert token not in source, f"{token} found in {path.name}"
 

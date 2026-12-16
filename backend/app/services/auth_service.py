@@ -126,11 +126,12 @@ async def authenticate(
         )
 
     if user.get("mfa_enabled"):
-        # MFA placeholder: require code presence when enabled
         if not mfa_code:
             raise AuthError("MFA code required", 401)
-        # Production: verify TOTP against user["mfa_secret"]
-        if len(mfa_code) < 6:
+        from app.core.totp import verify_totp
+
+        secret = user.get("mfa_secret") or ""
+        if not verify_totp(secret, mfa_code):
             raise AuthError("Invalid MFA code", 401)
 
     return user
@@ -282,9 +283,10 @@ async def confirm_password_reset(
     )
 
 
-def user_to_response(user: dict[str, Any]) -> dict[str, Any]:
+def user_to_response(user: dict[str, Any], access: dict[str, Any] | None = None) -> dict[str, Any]:
     telegram = user.get("telegram") or {}
     whatsapp = user.get("whatsapp") or {}
+    access = access or {}
     return {
         "id": str(user["_id"]),
         "email": user["email"],
@@ -295,4 +297,8 @@ def user_to_response(user: dict[str, Any]) -> dict[str, Any]:
         "telegram_linked": bool(telegram.get("linked")),
         "whatsapp_linked": bool(whatsapp.get("linked") and whatsapp.get("phone")),
         "created_at": user["created_at"],
+        "workspace_id": access.get("workspace_id"),
+        "workspace_role": access.get("workspace_role"),
+        "share_full_body": access.get("share_full_body", True),
+        "can_view_body": access.get("can_view_body", True),
     }

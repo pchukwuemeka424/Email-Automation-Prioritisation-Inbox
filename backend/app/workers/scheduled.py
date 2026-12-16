@@ -19,6 +19,7 @@ from app.models.enums import (
     NotificationType,
     ProcessingStatus,
 )
+from app.core.timeutil import briefing_due, should_defer_outbound, user_local_now
 from app.services.ai_service import generate_daily_briefing
 from app.services.processing_pipeline import backfill_intelligence
 from app.services.reminder_service import notification_channels
@@ -80,6 +81,13 @@ def dispatch_notifications() -> dict[str, Any]:
         dispatched = 0
         for n in pending:
             channel = n.get("channel")
+            user = await db.users.find_one({"_id": n["user_id"]})
+            if (
+                user
+                and channel != NotificationChannel.IN_APP.value
+                and should_defer_outbound(user, n.get("notification_type"), now=now)
+            ):
+                continue
             if channel == NotificationChannel.IN_APP.value:
                 await db.notifications.update_one(
                     {"_id": n["_id"]},
@@ -107,6 +115,11 @@ def schedule_deadline_reminders() -> dict[str, Any]:
         created = 0
         users = await db.users.find({"is_active": {"$ne": False}}).to_list(1000)
         for user in users:
+            membership = await db.workspace_members.find_one(
+                {"user_id": user["_id"], "status": "active", "role": "assistant"}
+            )
+            if membership:
+                continue
             channels = notification_channels(user)
             prefs = (user.get("preferences") or {}).get("notifications") or {}
             days_list = prefs.get("deadline_reminders") or [7, 3, 1, 0]
@@ -171,21 +184,20 @@ def send_daily_briefings() -> dict[str, Any]:
         sent = 0
         users = await db.users.find({"is_active": {"$ne": False}}).to_list(1000)
         for user in users:
+            membership = await db.workspace_members.find_one(
+                {"user_id": user["_id"], "status": "active", "role": "assistant"}
+            )
+            if membership:
+                continue
             channels = notification_channels(user)
             prefs = (user.get("preferences") or {}).get("notifications") or {}
             if not prefs.get("daily_briefing_enabled", True):
                 continue
-            briefing_time = prefs.get("daily_briefing_time") or "08:00"
-            try:
-                hour, minute = map(int, briefing_time.split(":"))
-            except ValueError:
-                hour, minute = 8, 0
-            # Approximate: fire within 10-minute beat window in UTC — production
-            # should convert via user timezone
-            if now.hour != hour or not (minute <= now.minute < minute + 10):
+            if not briefing_due(user, now=now):
                 continue
 
-            day_key = now.strftime("%Y-%m-%d")
+            local_now = user_local_now(user, now=now)
+            day_key = local_now.strftime("%Y-%m-%d")
             # Skip if already scheduled for all channels today
             if all(
                 await db.notifications.find_one(
@@ -227,16 +239,34 @@ def send_daily_briefings() -> dict[str, Any]:
                     "deadline": {"$gte": now, "$lte": now + timedelta(days=7)},
                 }
             )
-            highlights = []
-            top = await db.emails.find(
+            overdue = await db.actions.count_documents(
                 {
                     "user_id": user["_id"],
-                    "classification": {"$in": ["CRITICAL", "HIGH"]},
-                    "received_at": {"$gte": since},
+                    "status": {"$in": [ActionStatus.PENDING.value, ActionStatus.IN_PROGRESS.value]},
+                    "deadline": {"$lt": now},
                 }
-            ).sort("priority_score", -1).limit(3).to_list(3)
-            for e in top:
-                highlights.append(e.get("subject") or "Email")
+            )
+            highlights = []
+            top_actions = await db.actions.find(
+                {
+                    "user_id": user["_id"],
+                    "status": {"$in": [ActionStatus.PENDING.value, ActionStatus.IN_PROGRESS.value]},
+                }
+            ).sort([("deadline", 1), ("priority", -1)]).limit(5).to_list(5)
+            for action in top_actions:
+                due = action.get("deadline")
+                label = action.get("description") or action.get("subject") or "Action"
+                highlights.append(f"{label}" + (f" — due {due}" if due else ""))
+            if not highlights:
+                top = await db.emails.find(
+                    {
+                        "user_id": user["_id"],
+                        "classification": {"$in": ["CRITICAL", "HIGH"]},
+                        "received_at": {"$gte": since},
+                    }
+                ).sort("priority_score", -1).limit(5).to_list(5)
+                for e in top:
+                    highlights.append(e.get("subject") or "Email")
 
             text = await generate_daily_briefing(
                 {
@@ -248,6 +278,7 @@ def send_daily_briefings() -> dict[str, Any]:
                     "unimportant_emails": unimportant,
                     "pending_actions": pending,
                     "upcoming_deadlines": upcoming,
+                    "overdue_actions": overdue,
                 },
                 highlights,
             )
@@ -393,5 +424,58 @@ def poll_telegram_updates() -> dict[str, Any]:
                 )
 
         return {"ok": True, "processed": total_processed, "bots": len(tokens)}
+
+    return _run(_with_db(_inner))
+
+
+@celery_app.task(name="app.workers.scheduled.enforce_data_retention")
+def enforce_data_retention() -> dict[str, Any]:
+    """Redact aged email bodies. Never delete pending actions."""
+
+    async def _inner(db):
+        from app.core.field_crypto import encrypt_field
+        from app.models.enums import ActionStatus
+        from app.services.auth_service import DEFAULT_PREFERENCES
+
+        redacted = 0
+        users = await db.users.find({"is_active": {"$ne": False}}).to_list(2000)
+        now = datetime.now(UTC)
+        for user in users:
+            prefs = {**DEFAULT_PREFERENCES, **(user.get("preferences") or {})}
+            days = int(prefs.get("data_retention_days") or 365)
+            cutoff = now - timedelta(days=days)
+            open_email_ids = set()
+            async for action in db.actions.find(
+                {
+                    "user_id": user["_id"],
+                    "status": {
+                        "$in": [ActionStatus.PENDING.value, ActionStatus.IN_PROGRESS.value]
+                    },
+                },
+                {"email_id": 1},
+            ):
+                if action.get("email_id"):
+                    open_email_ids.add(str(action["email_id"]))
+            async for email in db.emails.find(
+                {"user_id": user["_id"], "received_at": {"$lt": cutoff}},
+                {"_id": 1},
+            ):
+                if str(email["_id"]) in open_email_ids:
+                    continue
+                await db.emails.update_one(
+                    {"_id": email["_id"]},
+                    {
+                        "$set": {
+                            "body_text": encrypt_field("[redacted after retention window]"),
+                            "body_html_sanitized": None,
+                            "snippet": encrypt_field("[redacted]"),
+                            "ai_summary": encrypt_field("[redacted after retention window]"),
+                            "retention_redacted": True,
+                            "updated_at": now,
+                        }
+                    },
+                )
+                redacted += 1
+        return {"redacted": redacted}
 
     return _run(_with_db(_inner))

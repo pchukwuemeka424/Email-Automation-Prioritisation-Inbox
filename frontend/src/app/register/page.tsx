@@ -22,7 +22,7 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!authLoading && user) router.replace("/dashboard/priority");
+    if (!authLoading && user) router.replace("/dashboard");
   }, [authLoading, user, router]);
 
   async function onSubmit(e: React.FormEvent) {

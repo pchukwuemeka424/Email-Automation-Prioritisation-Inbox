@@ -80,7 +80,7 @@ class Settings(BaseSettings):
 
     # Sync
     email_sync_interval_seconds: int = 120
-    email_initial_sync_days: int = 0  # 0 = today only; avoid backfilling old mail
+    email_initial_sync_days: int = 7  # first import lookback; clamped to 0–30 days
     email_sync_batch_size: int = 25
     # Extra Gmail search operators appended to initial sync (spam/promo exclusion)
     email_sync_query_extras: str = (
@@ -91,6 +91,14 @@ class Settings(BaseSettings):
 
     # Rate limiting
     rate_limit_per_minute: int = 120
+
+    # Transactional mail for password reset — never the connected mailbox
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
 
     # Backups
     backup_dir: str = "/data/backups"

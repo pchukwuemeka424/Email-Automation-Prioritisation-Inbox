@@ -16,6 +16,7 @@ from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wai
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.core.field_crypto import encrypt_field
 from app.core.security import decrypt_token, encrypt_token
 from app.integrations.gmail_client import (
     GmailRateLimitError,
@@ -33,6 +34,30 @@ from app.integrations.outlook_client import (
 from app.models.enums import EmailProvider, ProcessingStatus, SyncStatus
 
 logger = get_logger(__name__)
+
+
+async def _normalize_outlook_with_attachments(
+    client: OutlookReadOnlyClient, raw: dict[str, Any]
+) -> dict[str, Any]:
+    if raw.get("hasAttachments") and raw.get("id"):
+        try:
+            listing = await client.list_attachments(raw["id"])
+            raw = {
+                **raw,
+                "attachments_normalized": [
+                    {
+                        "filename": item.get("name") or "attachment",
+                        "mime_type": item.get("contentType"),
+                        "size": item.get("size"),
+                        "attachment_id": item.get("id"),
+                    }
+                    for item in (listing.get("value") or [])
+                    if not item.get("isInline")
+                ],
+            }
+        except Exception:
+            logger.warning("outlook_attachments_failed", message_id=raw.get("id"))
+    return normalize_outlook_message(raw)
 
 
 async def _get_decrypted_tokens(account: dict[str, Any]) -> tuple[str, str | None]:
@@ -89,9 +114,9 @@ async def upsert_email(
         "sender": normalized.get("sender"),
         "recipients": normalized.get("recipients") or [],
         "subject": normalized.get("subject"),
-        "body_text": normalized.get("body_text"),
-        "body_html_sanitized": normalized.get("body_html_sanitized"),
-        "snippet": normalized.get("snippet"),
+        "body_text": encrypt_field(normalized.get("body_text")),
+        "body_html_sanitized": encrypt_field(normalized.get("body_html_sanitized")),
+        "snippet": encrypt_field(normalized.get("snippet")),
         "received_at": normalized.get("received_at"),
         "attachments": normalized.get("attachments") or [],
         "headers": normalized.get("headers") or {},
@@ -341,7 +366,7 @@ async def sync_outlook_account(db: AsyncIOMotorDatabase, account: dict[str, Any]
                 for raw in messages:
                     if settings.skip_promotions and should_skip_outlook_message(raw):
                         continue
-                    normalized = normalize_outlook_message(raw)
+                    normalized = await _normalize_outlook_with_attachments(client, raw)
                     doc, created = await upsert_email(
                         db,
                         user_id=user_id,
@@ -392,7 +417,7 @@ async def sync_outlook_account(db: AsyncIOMotorDatabase, account: dict[str, Any]
                         raw = await client.get_message(raw["id"])
                     if settings.skip_promotions and should_skip_outlook_message(raw):
                         continue
-                    normalized = normalize_outlook_message(raw)
+                    normalized = await _normalize_outlook_with_attachments(client, raw)
                     doc, created = await upsert_email(
                         db,
                         user_id=user_id,

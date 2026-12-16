@@ -17,7 +17,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     if (user) return;
 
     if (!hasStoredSession()) {
-      const next = encodeURIComponent(pathname || "/dashboard/priority");
+      const next = encodeURIComponent(pathname || "/dashboard");
       router.replace(`/login?next=${next}`);
       return;
     }
@@ -27,14 +27,14 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     void refreshUser().finally(() => {
       hydrating.current = false;
       if (!hasStoredSession()) {
-        router.replace(`/login?next=${encodeURIComponent(pathname || "/dashboard/priority")}`);
+        router.replace(`/login?next=${encodeURIComponent(pathname || "/dashboard")}`);
       }
     });
   }, [loading, user, router, pathname, refreshUser]);
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
+      <div className="flex min-h-screen items-center justify-center bg-surface">
         <Spinner className="h-8 w-8" />
       </div>
     );

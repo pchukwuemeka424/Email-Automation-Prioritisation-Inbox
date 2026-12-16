@@ -2,41 +2,37 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  Check,
-  Eye,
-  MoreHorizontal,
-  Paperclip,
-  Star,
-} from "lucide-react";
+import { Paperclip, Star } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { StatusChip } from "@/components/ui/status-chip";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import type { EmailListItem } from "@/lib/types";
 import { cn, formatRelative, priorityLabel } from "@/lib/utils";
 
 function priorityBar(score: number | null | undefined, requiresAction: boolean) {
   if (requiresAction || (score != null && score >= 90)) return "bg-destructive";
   if (score != null && score >= 75) return "bg-warning";
-  if (score != null && score >= 45) return "bg-amber-400";
+  if (score != null && score >= 45) return "bg-brand";
   return "bg-slate-300";
 }
 
 function priorityBadge(email: EmailListItem) {
   if (email.requires_action) {
-    return {
-      label: "Action",
-      className: "bg-red-50 text-destructive border-red-100",
-    };
+    return { label: "Action", tone: "danger" as const };
   }
   const label = email.classification
     ? email.classification.charAt(0) + email.classification.slice(1).toLowerCase()
     : priorityLabel(email.priority_score);
   if ((email.priority_score ?? 0) >= 90 || email.classification === "CRITICAL") {
-    return { label, className: "bg-red-50 text-destructive border-red-100" };
+    return { label, tone: "danger" as const };
   }
   if ((email.priority_score ?? 0) >= 75 || email.classification === "HIGH") {
-    return { label, className: "bg-orange-50 text-warning border-orange-100" };
+    return { label, tone: "warning" as const };
   }
-  return { label: label === "MEDIUM" || label === "Medium" ? "Medium" : label, className: "bg-amber-50 text-amber-700 border-amber-100" };
+  return {
+    label: label === "MEDIUM" || label === "Medium" ? "Medium" : label,
+    tone: "brand" as const,
+  };
 }
 
 export function EmailList({
@@ -62,11 +58,7 @@ export function EmailList({
   }
 
   if (error) {
-    return (
-      <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-        {error}
-      </p>
-    );
+    return <AlertBanner>{error}</AlertBanner>;
   }
 
   if (!emails.length) {
@@ -96,7 +88,7 @@ export function EmailList({
                   priorityBar(email.priority_score, email.requires_action)
                 )}
               />
-              <div className="flex items-start gap-3 px-4 py-4 pl-5 sm:gap-4 sm:px-5 sm:pl-6">
+              <div className="flex items-start gap-3 px-4 py-3.5 pl-5 sm:gap-4 sm:px-5 sm:pl-6">
                 <div className="flex shrink-0 items-center gap-2 pt-1">
                   <input
                     type="checkbox"
@@ -112,8 +104,8 @@ export function EmailList({
                     className={cn(
                       "rounded p-0.5 transition-colors",
                       starred[email.id]
-                        ? "text-amber-500"
-                        : "text-slate-300 hover:text-amber-400"
+                        ? "text-brand"
+                        : "text-slate-300 hover:text-brand"
                     )}
                     onClick={() =>
                       setStarred((s) => ({ ...s, [email.id]: !s[email.id] }))
@@ -134,7 +126,7 @@ export function EmailList({
                   className="min-w-0 flex-1"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold text-navy group-hover:text-brand">
+                    <p className="font-semibold text-navy group-hover:text-brand-deep">
                       {email.subject || "(No subject)"}
                     </p>
                     {email.has_attachments ? (
@@ -154,47 +146,10 @@ export function EmailList({
                 </Link>
 
                 <div className="flex shrink-0 flex-col items-end gap-2 pt-0.5">
-                  <span
-                    className={cn(
-                      "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                      badge.className
-                    )}
-                  >
-                    {badge.label}
-                  </span>
+                  <StatusChip tone={badge.tone}>{badge.label}</StatusChip>
                   <span className="text-xs text-muted-foreground">
                     {formatRelative(email.received_at)}
                   </span>
-                  <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
-                    <Link
-                      href={`/dashboard/emails/${email.id}`}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-surface hover:text-brand"
-                      aria-label="View email"
-                      title="View"
-                    >
-                      <Eye className="h-4 w-4" />
-                    </Link>
-                    <Link
-                      href={
-                        email.requires_action
-                          ? "/dashboard/actions"
-                          : `/dashboard/emails/${email.id}`
-                      }
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-surface hover:text-success"
-                      aria-label="Mark done"
-                      title="Mark done"
-                    >
-                      <Check className="h-4 w-4" />
-                    </Link>
-                    <Link
-                      href={`/dashboard/emails/${email.id}`}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-surface hover:text-navy"
-                      aria-label="More"
-                      title="More"
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Link>
-                  </div>
                 </div>
               </div>
             </li>

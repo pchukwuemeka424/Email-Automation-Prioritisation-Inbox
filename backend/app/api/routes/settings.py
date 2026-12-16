@@ -2,10 +2,11 @@
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app.api.deps import CurrentUser, Database, audit_log
 from app.schemas.accounts import UserPreferencesResponse, UserPreferencesUpdate
+from app.services.access import owner_preferences, resolve_access
 from app.services.auth_service import DEFAULT_PREFERENCES
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -30,8 +31,10 @@ def _prefs_response(user: dict) -> UserPreferencesResponse:
 
 
 @router.get("/preferences", response_model=UserPreferencesResponse)
-async def get_preferences(user: CurrentUser):
-    return _prefs_response(user)
+async def get_preferences(user: CurrentUser, db: Database):
+    scope = await resolve_access(db, user)
+    owner = await owner_preferences(db, scope)
+    return _prefs_response(owner)
 
 
 @router.patch("/preferences", response_model=UserPreferencesResponse)
@@ -40,6 +43,9 @@ async def update_preferences(
     user: CurrentUser,
     db: Database,
 ):
+    scope = await resolve_access(db, user)
+    if scope.is_assistant:
+        raise HTTPException(403, detail="Only the executive can change mailbox preferences")
     prefs = {**DEFAULT_PREFERENCES, **(user.get("preferences") or {})}
     updates: dict = {"updated_at": datetime.now(UTC)}
 

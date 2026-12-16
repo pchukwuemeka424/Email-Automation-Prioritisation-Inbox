@@ -10,6 +10,10 @@ export interface User {
   telegram_linked: boolean;
   whatsapp_linked?: boolean;
   created_at: string;
+  workspace_id?: string | null;
+  workspace_role?: "exec" | "assistant" | null;
+  share_full_body?: boolean;
+  can_view_body?: boolean;
 }
 
 export interface TokenResponse {
@@ -70,6 +74,9 @@ export interface EmailDetail extends EmailListItem {
     verified?: boolean | null;
     deadline_type?: string | null;
   }[];
+  body_redacted?: boolean;
+  suggested_reply?: string | null;
+  user_corrections?: string[];
 }
 
 export interface PaginatedEmails {
@@ -104,9 +111,13 @@ export interface ActionItem {
   suggested_resolution: boolean;
   suggested_resolution_reason: string | null;
   snoozed_until: string | null;
+  user_notes?: string | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+  suggested_reply?: string | null;
+  escalated?: boolean;
+  escalation_note?: string | null;
 }
 
 export interface PaginatedActions {
@@ -132,6 +143,8 @@ export interface ConversationItem {
   priority: number;
   status: string;
   email_count: number;
+  waiting_on?: string | null;
+  suggested_status?: string | null;
 }
 
 export interface PaginatedConversations {
@@ -284,6 +297,8 @@ export interface NotificationItem {
     classification?: string;
     dashboard_url?: string;
   } | null;
+  email_id?: string | null;
+  action_id?: string | null;
   created_at: string;
 }
 
@@ -314,11 +329,137 @@ export interface ActionQueryParams {
   min_priority?: number;
   has_deadline?: boolean;
   upcoming_only?: boolean;
+  overdue?: boolean;
+  include_snoozed?: boolean;
+  search?: string;
   page?: number;
   page_size?: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  emails: {
+    id: string;
+    subject: string | null;
+    sender?: { name?: string | null; email?: string } | null;
+    priority_score?: number | null;
+    classification?: string | null;
+    received_at?: string | null;
+    ai_summary?: string | null;
+  }[];
+  actions: {
+    id: string;
+    email_id: string;
+    description: string | null;
+    subject: string | null;
+    status: string | null;
+    priority: number | null;
+    deadline: string | null;
+  }[];
 }
 
 export interface ApiErrorBody {
   detail?: string | { msg: string }[];
   message?: string;
+}
+
+export interface WorkspaceMember {
+  id: string;
+  user_id: string | null;
+  email: string;
+  role: string;
+  status: string;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  email: string;
+  invite_code: string;
+  expires_at?: string | null;
+}
+
+export interface WorkspaceInfo {
+  id: string | null;
+  name: string | null;
+  role: "exec" | "assistant" | null;
+  share_full_body: boolean;
+  owner_user_id: string;
+  members: WorkspaceMember[];
+  invites: WorkspaceInvite[];
+}
+
+export interface ActivityItem {
+  id: string;
+  operation: string;
+  resource: string;
+  outcome: string;
+  timestamp: string;
+  metadata: Record<string, unknown>;
+  actor_email?: string | null;
+  actor_name?: string | null;
+}
+
+export interface DashboardHome {
+  role: string;
+  is_assistant: boolean;
+  brief: string;
+  stats: OverviewStats;
+  critical: {
+    id: string;
+    subject?: string | null;
+    sender?: { name?: string | null; email?: string } | null;
+    ai_summary?: string | null;
+    priority_score?: number | null;
+  }[];
+  waiting_on_me: ConversationItem[];
+  queue: {
+    id: string;
+    email_id: string;
+    action_type?: string;
+    description?: string;
+    subject?: string | null;
+    deadline?: string | null;
+    priority?: number;
+    status?: string;
+  }[];
+  overdue: {
+    id: string;
+    email_id: string;
+    description?: string;
+    deadline?: string | null;
+    action_type?: string;
+  }[];
+}
+
+export interface ObligationBoard {
+  days: number;
+  overdue: {
+    id: string;
+    email_id: string;
+    description?: string;
+    subject?: string | null;
+    deadline?: string | null;
+    deadline_verified?: boolean;
+    action_type?: string;
+    priority?: number;
+  }[];
+  upcoming: {
+    id: string;
+    email_id: string;
+    description?: string;
+    subject?: string | null;
+    deadline?: string | null;
+    deadline_verified?: boolean;
+    action_type?: string;
+    priority?: number;
+  }[];
+  waiting_on_exec: ConversationItem[];
+  waiting_on_counterpart: ConversationItem[];
+}
+
+export interface SessionItem {
+  jti: string;
+  created_at?: string | null;
+  expires_at?: string | null;
+  current?: boolean;
 }

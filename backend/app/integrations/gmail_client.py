@@ -354,13 +354,13 @@ def should_skip_gmail_labels(label_ids: list[str] | None) -> bool:
 def initial_sync_query(days: int, extras: str | None = None) -> str:
     """Gmail search for initial import.
 
-    days=0 means from today's UTC date only. Lookback is hard-clamped to
-    at most 1 day so a mis-set env cannot reintroduce month-long backfills.
+    days=0 means from today's UTC date only. Lookback is clamped to 0–30 days
+    so a mis-set env cannot reintroduce multi-month backfills.
     extras defaults to inbox-only minus spam/promotions/social.
     """
     from app.core.config import get_settings
 
-    lookback = min(max(int(days), 0), 1)
+    lookback = min(max(int(days), 0), 30)
     after = (datetime.now(UTC) - timedelta(days=lookback)).strftime("%Y/%m/%d")
     parts = [f"after:{after}"]
     extra = (extras if extras is not None else get_settings().email_sync_query_extras) or ""

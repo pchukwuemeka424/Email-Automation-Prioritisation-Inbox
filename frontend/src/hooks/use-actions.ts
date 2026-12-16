@@ -45,14 +45,30 @@ export function useActions(initialParams: ActionQueryParams) {
     setParams((p) => ({ ...p, page_size: size }));
   }, []);
 
-  const updateStatus = useCallback(
-    async (id: string, status: ActionItem["status"]) => {
+  const patch = useCallback(
+    async (
+      id: string,
+      body: Parameters<typeof api.updateAction>[1]
+    ) => {
       try {
         setError(null);
-        await api.updateAction(id, { status });
+        await api.updateAction(id, body);
         await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to update action");
+      }
+    },
+    [load]
+  );
+
+  const bulk = useCallback(
+    async (ids: string[], status: ActionItem["status"]) => {
+      try {
+        setError(null);
+        await api.bulkActions(ids, status);
+        await load();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to update actions");
       }
     },
     [load]
@@ -71,7 +87,17 @@ export function useActions(initialParams: ActionQueryParams) {
     setPageSize,
     setParams,
     reload: load,
-    complete: (id: string) => updateStatus(id, "completed"),
-    dismiss: (id: string) => updateStatus(id, "dismissed"),
+    complete: (id: string) => patch(id, { status: "completed" }),
+    dismiss: (id: string) => patch(id, { status: "dismissed" }),
+    start: (id: string) => patch(id, { status: "in_progress" }),
+    snooze: (id: string, days: number) => {
+      const until = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+      return patch(id, { snoozed_until: until });
+    },
+    unsnooze: (id: string) => patch(id, { clear_snooze: true }),
+    saveNotes: (id: string, notes: string) => patch(id, { notes }),
+    verifyDeadline: (id: string, deadline: string) =>
+      patch(id, { deadline }),
+    bulk,
   };
 }

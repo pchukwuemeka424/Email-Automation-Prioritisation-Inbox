@@ -51,22 +51,26 @@ def calculate_priority(
     conversation_escalation: bool = False,
     email_received_at: datetime | None = None,
     weights: dict[str, int] | None = None,
+    correction_not_important: bool = False,
+    correction_always_vip: bool = False,
+    correction_wrong_deadline: bool = False,
+    correction_not_action: bool = False,
 ) -> PriorityBreakdown:
     w = {**WEIGHTS, **(weights or {})}
     breakdown = PriorityBreakdown()
 
-    if is_ignored_sender:
+    if is_ignored_sender or correction_not_important:
         breakdown.penalties = -50
         breakdown.raw_score = 0
         breakdown.final_score = 0
         breakdown.category = Classification.UNIMPORTANT
         return breakdown
 
-    if ai.requires_action and ai.action_type:
+    if (ai.requires_action and ai.action_type) and not correction_not_action:
         breakdown.explicit_action = w["explicit_action"]
 
     # Deadline imminence
-    if ai.deadline and ai.deadline_confidence >= 0.5:
+    if ai.deadline and ai.deadline_confidence >= 0.5 and not correction_wrong_deadline:
         try:
             deadline = datetime.fromisoformat(ai.deadline.replace("Z", "+00:00"))
             if deadline.tzinfo is None:
@@ -87,7 +91,7 @@ def calculate_priority(
     if ai.administrative_significance or ai.legal_significance:
         breakdown.administrative = w["administrative"]
 
-    if is_important_sender or is_trusted_org:
+    if is_important_sender or is_trusted_org or correction_always_vip:
         # Important senders do NOT auto-make critical — contextual only
         breakdown.sender_relationship = w["sender_relationship"]
 
