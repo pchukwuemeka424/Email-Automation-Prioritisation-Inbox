@@ -33,6 +33,23 @@ export function AuthLayout({
           {subtitle}
         </p>
         <div className="mt-8">{children}</div>
+        <p className="mt-10 text-xs text-muted-foreground">
+          <Link
+            href="/privacy"
+            className="underline-offset-2 hover:text-navy hover:underline"
+          >
+            Privacy Policy
+          </Link>
+          <span className="px-2" aria-hidden>
+            ·
+          </span>
+          <Link
+            href="/terms"
+            className="underline-offset-2 hover:text-navy hover:underline"
+          >
+            Terms of Service
+          </Link>
+        </p>
       </div>
       <AuthSidePanel />
     </div>

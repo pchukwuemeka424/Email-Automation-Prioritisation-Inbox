@@ -111,7 +111,13 @@ export default function PrivacyPage() {
           </section>
         </div>
 
-        <p className="mt-12 text-sm">
+        <p className="mt-12 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <Link
+            href="/terms"
+            className="font-medium text-brand underline-offset-2 hover:underline"
+          >
+            Terms of Service
+          </Link>
           <Link
             href="/login"
             className="font-medium text-brand underline-offset-2 hover:underline"
