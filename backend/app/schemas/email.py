@@ -38,6 +38,7 @@ class EmailListItem(BaseModel):
     ai_summary: str | None = None
     provider_thread_id: str | None = None
     has_attachments: bool = False
+    nearest_deadline: datetime | None = None
 
 
 class EmailDetail(EmailListItem):
@@ -57,6 +58,7 @@ class EmailFilters(BaseModel):
     classification: str | None = None
     min_priority: int | None = None
     requires_action: bool | None = None
+    has_upcoming_deadline: bool | None = None
     account_id: str | None = None
     search: str | None = None
     page: int = Field(default=1, ge=1)

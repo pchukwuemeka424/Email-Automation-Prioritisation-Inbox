@@ -38,6 +38,7 @@ export interface EmailListItem {
   ai_summary: string | null;
   provider_thread_id: string | null;
   has_attachments: boolean;
+  nearest_deadline?: string | null;
 }
 
 export interface EmailDetail extends EmailListItem {
@@ -298,6 +299,7 @@ export interface EmailQueryParams {
   classification?: string;
   min_priority?: number;
   requires_action?: boolean;
+  has_upcoming_deadline?: boolean;
   account_id?: string;
   search?: string;
   include_unimportant?: boolean;

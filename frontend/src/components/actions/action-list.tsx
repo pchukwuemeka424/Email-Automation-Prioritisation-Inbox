@@ -41,8 +41,8 @@ export function ActionList({
     return (
       <EmptyState
         icon={ListTodo}
-        title="No actions waiting"
-        description="When important mail needs a follow-up, it will appear here."
+        title="No upcoming deadlines"
+        description="Dates extracted from mail that still need attention will appear here."
       />
     );
   }

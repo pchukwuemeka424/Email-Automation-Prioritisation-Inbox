@@ -59,6 +59,10 @@ celery_app.conf.update(
             "task": "app.workers.scheduled.reprocess_stuck_emails",
             "schedule": 180.0,
         },
+        "backfill-intelligence": {
+            "task": "app.workers.scheduled.backfill_intelligence_task",
+            "schedule": 90.0,
+        },
         "poll-telegram-updates": {
             "task": "app.workers.scheduled.poll_telegram_updates",
             "schedule": 5.0,

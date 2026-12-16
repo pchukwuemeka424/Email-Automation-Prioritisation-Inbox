@@ -18,11 +18,14 @@ from app.core.logging import get_logger
 from app.models.enums import (
     ActionStatus,
     Classification,
+    DeliveryStatus,
     NotificationChannel,
     NotificationType,
     ProcessingStatus,
 )
-from app.services.action_detection import merge_action_from_ai
+from app.schemas.ai import AIClassificationResult
+from app.services.action_detection import infer_requires_action, merge_action_from_ai
+from app.services.reminder_service import notification_channels
 from app.services.ai_service import AIService
 from app.services.conversation_service import (
     get_conversation_context,
@@ -38,6 +41,8 @@ from app.services.priority_scoring import (
 
 logger = get_logger(__name__)
 
+INTELLIGENCE_SCHEMA = 2
+
 
 async def process_email(
     db: AsyncIOMotorDatabase,
@@ -50,10 +55,6 @@ async def process_email(
     prefs = user.get("preferences") or {}
     settings = get_settings()
     important_only = prefs.get("important_only", True)
-    min_important = int(
-        (prefs.get("priority_thresholds") or {}).get("high")
-        or settings.important_min_priority
-    )
 
     await db.emails.update_one(
         {"_id": email_id},
@@ -100,6 +101,8 @@ async def process_email(
                         "extracted_deadlines": [],
                         "processing_status": ProcessingStatus.SKIPPED.value,
                         "processed_at": datetime.now(UTC),
+                        "intelligence_schema": INTELLIGENCE_SCHEMA,
+                        "nearest_deadline": None,
                         "is_marketing": heuristics.get("is_marketing", False),
                         "is_newsletter": heuristics.get("is_newsletter", False),
                     }
@@ -186,9 +189,10 @@ async def process_email(
         if heuristics.get("is_automated"):
             ai_result.is_automated = True
 
-        # Deterministic deadlines
+        # Deterministic deadlines — include the AI summary so relative windows
+        # mentioned only in analysis ("14 days from acceptance") are still captured.
         deadlines = extract_deadlines(
-            f"{subject}\n{body}",
+            f"{subject}\n{body}\n{ai_result.summary or ''}",
             email_received_at=email_doc.get("received_at") or datetime.now(UTC),
             timezone=user.get("timezone") or "UTC",
             ai_deadline=ai_result.deadline,
@@ -229,8 +233,13 @@ async def process_email(
             }
         )
 
-        # Actions / deadlines only for important mail (CRITICAL/HIGH by default)
-        is_important_mail = breakdown.final_score >= min_important
+        # Track actions/deadlines for any non-noise classification. The inbox
+        # already surfaces MEDIUM/LOW mail; gating follow-ups to HIGH (75+) left
+        # Needs Action / Upcoming empty even when the model described an obligation.
+        track_obligations = breakdown.category != Classification.UNIMPORTANT
+        requires_action = track_obligations and infer_requires_action(
+            ai_result, subject=subject, body=body
+        )
 
         # Update email
         await db.emails.update_one(
@@ -247,23 +256,22 @@ async def process_email(
                         else []
                     ),
                     "ai_confidence": ai_result.confidence,
-                    "requires_action": is_important_mail
-                    and (
-                        ai_result.requires_action or bool(ai_result.action_type)
-                    ),
+                    "requires_action": requires_action,
                     "extracted_deadlines": (
-                        [d.model_dump() for d in deadlines] if is_important_mail else []
+                        [d.model_dump() for d in deadlines] if track_obligations else []
                     ),
+                    "nearest_deadline": deadline_dt if track_obligations else None,
                     "priority_breakdown": breakdown.model_dump(),
                     "conversation_id": conversation_id,
                     "processing_status": ProcessingStatus.COMPLETED.value,
                     "processed_at": datetime.now(UTC),
+                    "intelligence_schema": INTELLIGENCE_SCHEMA,
                 }
             },
         )
 
         action_doc = None
-        if is_important_mail:
+        if track_obligations:
             action_doc = merge_action_from_ai(
                 ai_result,
                 subject=subject,
@@ -278,10 +286,9 @@ async def process_email(
             )
         elif ai_result.requires_action or ai_result.action_type:
             logger.info(
-                "action_suppressed_below_important",
+                "action_suppressed_unimportant",
                 email_id=str(email_id),
-                priority=breakdown.final_score,
-                min_important=min_important,
+                classification=breakdown.category.value,
             )
 
         outstanding: list[str] = list(conv.get("outstanding_actions") or [])
@@ -346,6 +353,7 @@ async def process_email(
             action_description=ai_result.action_description,
             deadline=deadline_dt,
             action_id=outstanding[-1] if outstanding else None,
+            requires_action=requires_action,
         )
 
         logger.info(
@@ -354,10 +362,11 @@ async def process_email(
             classification=breakdown.category.value,
             priority=breakdown.final_score,
         )
-        return {
+            return {
             "email_id": str(email_id),
             "classification": breakdown.category.value,
             "priority_score": breakdown.final_score,
+            "requires_action": requires_action,
         }
 
     except Exception as exc:
@@ -374,6 +383,41 @@ async def process_email(
         raise
 
 
+async def _insert_notification(
+    db: AsyncIOMotorDatabase,
+    *,
+    user: dict[str, Any],
+    email_doc: dict[str, Any],
+    action_id: str | None,
+    notif_type: NotificationType,
+    channel: str,
+    payload: dict[str, Any],
+    now: datetime,
+) -> None:
+    dedup = f"{user['_id']}:{email_doc['_id']}:{notif_type.value}:{channel}"
+    existing = await db.notifications.find_one({"deduplication_key": dedup})
+    if existing:
+        return
+    in_app = channel == NotificationChannel.IN_APP.value
+    await db.notifications.insert_one(
+        {
+            "user_id": user["_id"],
+            "action_id": ObjectId(action_id) if action_id and ObjectId.is_valid(action_id) else None,
+            "email_id": email_doc["_id"],
+            "notification_type": notif_type.value,
+            "channel": channel,
+            "payload": payload,
+            "scheduled_at": now,
+            "sent_at": now if in_app else None,
+            "delivery_status": (
+                DeliveryStatus.SENT.value if in_app else DeliveryStatus.SCHEDULED.value
+            ),
+            "deduplication_key": dedup,
+            "created_at": now,
+        }
+    )
+
+
 async def _schedule_notifications(
     db: AsyncIOMotorDatabase,
     *,
@@ -385,33 +429,15 @@ async def _schedule_notifications(
     action_description: str | None,
     deadline: datetime | None,
     action_id: str | None,
+    requires_action: bool = False,
 ) -> None:
-    telegram = user.get("telegram") or {}
-    whatsapp = user.get("whatsapp") or {}
-    channels: list[str] = []
-    if telegram.get("linked") and telegram.get("chat_id"):
-        channels.append(NotificationChannel.TELEGRAM.value)
-    if whatsapp.get("linked") and whatsapp.get("phone"):
-        channels.append(NotificationChannel.WHATSAPP.value)
-    if not channels:
-        return
-
+    channels = notification_channels(user)
     prefs = (user.get("preferences") or {}).get("notifications") or {}
     settings = get_settings()
     now = datetime.now(UTC)
     sender = (email_doc.get("sender") or {}).get("email") or "Unknown"
     subject = email_doc.get("subject") or ""
     dashboard = f"{settings.frontend_url}/dashboard/emails/{email_doc['_id']}"
-
-    notif_type = None
-    if classification == Classification.CRITICAL and prefs.get("critical_immediate", True):
-        notif_type = NotificationType.CRITICAL_ALERT
-    elif classification == Classification.HIGH and prefs.get("high_prompt", True):
-        notif_type = NotificationType.HIGH_ALERT
-    # MEDIUM/LOW go to digests — scheduled separately
-
-    if not notif_type:
-        return
 
     payload = {
         "sender": sender,
@@ -422,24 +448,239 @@ async def _schedule_notifications(
         "priority": priority,
         "dashboard_url": dashboard,
         "classification": classification.value,
+        "text": summary,
     }
+
+    alert_type = None
+    if classification == Classification.CRITICAL and prefs.get("critical_immediate", True):
+        alert_type = NotificationType.CRITICAL_ALERT
+    elif classification == Classification.HIGH and prefs.get("high_prompt", True):
+        alert_type = NotificationType.HIGH_ALERT
+
     for channel in channels:
-        dedup = f"{user['_id']}:{email_doc['_id']}:{notif_type.value}:{channel}"
-        existing = await db.notifications.find_one({"deduplication_key": dedup})
-        if existing:
-            continue
-        await db.notifications.insert_one(
+        if alert_type:
+            await _insert_notification(
+                db,
+                user=user,
+                email_doc=email_doc,
+                action_id=action_id,
+                notif_type=alert_type,
+                channel=channel,
+                payload=payload,
+                now=now,
+            )
+        # In-app history should still populate when messenger channels are unlinked.
+        if channel == NotificationChannel.IN_APP.value:
+            if requires_action:
+                await _insert_notification(
+                    db,
+                    user=user,
+                    email_doc=email_doc,
+                    action_id=action_id,
+                    notif_type=NotificationType.ACTION_UPDATE,
+                    channel=channel,
+                    payload=payload,
+                    now=now,
+                )
+            if deadline:
+                await _insert_notification(
+                    db,
+                    user=user,
+                    email_doc=email_doc,
+                    action_id=action_id,
+                    notif_type=NotificationType.DEADLINE_REMINDER,
+                    channel=channel,
+                    payload=payload,
+                    now=now,
+                )
+
+
+async def reconcile_email_intelligence(
+    db: AsyncIOMotorDatabase,
+    email_doc: dict[str, Any],
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    """Re-derive actions, deadlines, and in-app alerts from stored AI output."""
+    if email_doc.get("intelligence_schema") == INTELLIGENCE_SCHEMA:
+        return {"email_id": str(email_doc["_id"]), "skipped": True}
+
+    status = email_doc.get("processing_status")
+    classification = email_doc.get("classification")
+    if status == ProcessingStatus.SKIPPED.value or classification == Classification.UNIMPORTANT.value:
+        await db.emails.update_one(
+            {"_id": email_doc["_id"]},
             {
-                "user_id": user["_id"],
-                "action_id": ObjectId(action_id) if action_id else None,
-                "email_id": email_doc["_id"],
-                "notification_type": notif_type.value,
-                "channel": channel,
-                "payload": payload,
-                "scheduled_at": now,
-                "sent_at": None,
-                "delivery_status": "scheduled",
-                "deduplication_key": dedup,
-                "created_at": now,
+                "$set": {
+                    "requires_action": False,
+                    "extracted_deadlines": [],
+                    "nearest_deadline": None,
+                    "intelligence_schema": INTELLIGENCE_SCHEMA,
+                }
+            },
+        )
+        return {"email_id": str(email_doc["_id"]), "skipped_noise": True}
+
+    log = await db.ai_processing_logs.find_one(
+        {"email_id": email_doc["_id"]},
+        sort=[("created_at", -1)],
+    )
+    raw = (log or {}).get("classification_result")
+    if not raw:
+        return await process_email(db, email_doc, user)
+
+    try:
+        ai_result = AIClassificationResult.model_validate(raw)
+    except Exception:
+        return await process_email(db, email_doc, user)
+
+    subject = email_doc.get("subject") or ""
+    body = email_doc.get("body_text") or ""
+    sender_email = ((email_doc.get("sender") or {}).get("email") or "").lower()
+    conversation_id = (
+        str(email_doc["conversation_id"]) if email_doc.get("conversation_id") else None
+    )
+    deadlines = extract_deadlines(
+        f"{subject}\n{body}\n{ai_result.summary or ''}\n{email_doc.get('ai_summary') or ''}",
+        email_received_at=email_doc.get("received_at") or datetime.now(UTC),
+        timezone=user.get("timezone") or "UTC",
+        ai_deadline=ai_result.deadline,
+        ai_confidence=ai_result.deadline_confidence,
+    )
+    best = best_deadline(deadlines)
+    deadline_dt = None
+    deadline_verified = False
+    if best and best.get("deadline"):
+        try:
+            deadline_dt = datetime.fromisoformat(best["deadline"].replace("Z", "+00:00"))
+            deadline_verified = bool(best.get("verified"))
+        except ValueError:
+            deadline_dt = None
+
+    category_value = classification or Classification.MEDIUM.value
+    try:
+        category = Classification(category_value)
+    except ValueError:
+        category = Classification.MEDIUM
+    track_obligations = category != Classification.UNIMPORTANT
+    requires_action = track_obligations and infer_requires_action(
+        ai_result, subject=subject, body=body
+    )
+    await db.emails.update_one(
+        {"_id": email_doc["_id"]},
+        {
+            "$set": {
+                "requires_action": requires_action,
+                "extracted_deadlines": [d.model_dump() for d in deadlines]
+                if track_obligations
+                else [],
+                "nearest_deadline": deadline_dt if track_obligations else None,
+                "intelligence_schema": INTELLIGENCE_SCHEMA,
+            }
+        },
+    )
+
+    action_id = None
+    if track_obligations:
+        action_doc = merge_action_from_ai(
+            ai_result,
+            subject=subject,
+            body=body,
+            email_id=str(email_doc["_id"]),
+            conversation_id=conversation_id,
+            user_id=str(user["_id"]),
+            sender=sender_email,
+            priority=int(email_doc.get("priority_score") or 0),
+            deadline=deadline_dt,
+            deadline_verified=deadline_verified,
+        )
+        if action_doc:
+            action_doc["user_id"] = user["_id"]
+            existing_action = await db.actions.find_one(
+                {
+                    "user_id": user["_id"],
+                    "deduplication_key": action_doc["deduplication_key"],
+                }
+            )
+            if existing_action:
+                action_id = str(existing_action["_id"])
+                updates: dict[str, Any] = {"updated_at": datetime.now(UTC)}
+                if deadline_dt and not existing_action.get("deadline"):
+                    updates["deadline"] = deadline_dt
+                    updates["deadline_verified"] = deadline_verified
+                await db.actions.update_one(
+                    {"_id": existing_action["_id"]}, {"$set": updates}
+                )
+            else:
+                result = await db.actions.insert_one(action_doc)
+                action_id = str(result.inserted_id)
+
+    await _schedule_notifications(
+        db,
+        user=user,
+        email_doc=email_doc,
+        classification=category,
+        priority=int(email_doc.get("priority_score") or 0),
+        summary=ai_result.summary or email_doc.get("ai_summary") or "",
+        action_description=ai_result.action_description,
+        deadline=deadline_dt,
+        action_id=action_id,
+        requires_action=requires_action,
+    )
+    return {
+        "email_id": str(email_doc["_id"]),
+        "requires_action": requires_action,
+        "action_id": action_id,
+        "deadline": deadline_dt.isoformat() if deadline_dt else None,
+    }
+
+
+async def backfill_intelligence(db: AsyncIOMotorDatabase, *, limit: int = 40) -> dict[str, Any]:
+    """Upgrade already-processed mail so Actions / Deadlines / Alerts can populate."""
+    cursor = (
+        db.emails.find(
+            {
+                "processing_status": {
+                    "$in": [
+                        ProcessingStatus.COMPLETED.value,
+                        ProcessingStatus.SKIPPED.value,
+                    ]
+                },
+                "$or": [
+                    {"intelligence_schema": {"$exists": False}},
+                    {"intelligence_schema": {"$lt": INTELLIGENCE_SCHEMA}},
+                ],
             }
         )
+        .sort("received_at", -1)
+        .limit(limit)
+    )
+    updated = 0
+    errors = 0
+    async for email_doc in cursor:
+        user = await db.users.find_one({"_id": email_doc.get("user_id")})
+        if not user:
+            continue
+        try:
+            await reconcile_email_intelligence(db, email_doc, user)
+            updated += 1
+        except Exception:
+            errors += 1
+            logger.exception(
+                "intelligence_backfill_failed", email_id=str(email_doc.get("_id"))
+            )
+    remaining = await db.emails.count_documents(
+        {
+            "processing_status": {
+                "$in": [
+                    ProcessingStatus.COMPLETED.value,
+                    ProcessingStatus.SKIPPED.value,
+                ]
+            },
+            "$or": [
+                {"intelligence_schema": {"$exists": False}},
+                {"intelligence_schema": {"$lt": INTELLIGENCE_SCHEMA}},
+            ],
+        }
+    )
+    logger.info("intelligence_backfill", updated=updated, errors=errors, remaining=remaining)
+    return {"updated": updated, "errors": errors, "remaining": remaining}

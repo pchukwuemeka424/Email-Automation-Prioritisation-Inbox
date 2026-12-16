@@ -118,6 +118,11 @@ export function EmailCards({
                 </span>
               )}
               <div className="flex items-center gap-2">
+                {email.nearest_deadline ? (
+                  <span className="text-xs font-medium text-accent-purple">
+                    Due {formatRelative(email.nearest_deadline)}
+                  </span>
+                ) : null}
                 <span className="text-xs text-muted-foreground">
                   {formatRelative(email.received_at)}
                 </span>

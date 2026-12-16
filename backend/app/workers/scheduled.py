@@ -20,6 +20,8 @@ from app.models.enums import (
     ProcessingStatus,
 )
 from app.services.ai_service import generate_daily_briefing
+from app.services.processing_pipeline import backfill_intelligence
+from app.services.reminder_service import notification_channels
 from app.workers.celery_app import celery_app
 from app.workers.tasks import (
     process_email_task,
@@ -70,16 +72,30 @@ def dispatch_notifications() -> dict[str, Any]:
                     "$in": [
                         NotificationChannel.TELEGRAM.value,
                         NotificationChannel.WHATSAPP.value,
+                        NotificationChannel.IN_APP.value,
                     ]
                 },
             }
         ).limit(100).to_list(100)
+        dispatched = 0
         for n in pending:
-            if n.get("channel") == NotificationChannel.WHATSAPP.value:
+            channel = n.get("channel")
+            if channel == NotificationChannel.IN_APP.value:
+                await db.notifications.update_one(
+                    {"_id": n["_id"]},
+                    {
+                        "$set": {
+                            "delivery_status": DeliveryStatus.SENT.value,
+                            "sent_at": now,
+                        }
+                    },
+                )
+            elif channel == NotificationChannel.WHATSAPP.value:
                 send_whatsapp_notification.delay(str(n["_id"]))
             else:
                 send_telegram_notification.delay(str(n["_id"]))
-        return {"dispatched": len(pending)}
+            dispatched += 1
+        return {"dispatched": dispatched}
 
     return _run(_with_db(_inner))
 
@@ -89,24 +105,9 @@ def schedule_deadline_reminders() -> dict[str, Any]:
     async def _inner(db):
         now = datetime.now(UTC)
         created = 0
-        users = await db.users.find(
-            {
-                "$or": [
-                    {"telegram.linked": True},
-                    {"whatsapp.linked": True},
-                ]
-            }
-        ).to_list(1000)
+        users = await db.users.find({"is_active": {"$ne": False}}).to_list(1000)
         for user in users:
-            channels: list[str] = []
-            tg = user.get("telegram") or {}
-            wa = user.get("whatsapp") or {}
-            if tg.get("linked") and tg.get("chat_id"):
-                channels.append(NotificationChannel.TELEGRAM.value)
-            if wa.get("linked") and wa.get("phone"):
-                channels.append(NotificationChannel.WHATSAPP.value)
-            if not channels:
-                continue
+            channels = notification_channels(user)
             prefs = (user.get("preferences") or {}).get("notifications") or {}
             days_list = prefs.get("deadline_reminders") or [7, 3, 1, 0]
             for days in days_list:
@@ -168,24 +169,9 @@ def send_daily_briefings() -> dict[str, Any]:
     async def _inner(db):
         now = datetime.now(UTC)
         sent = 0
-        users = await db.users.find(
-            {
-                "$or": [
-                    {"telegram.linked": True},
-                    {"whatsapp.linked": True},
-                ]
-            }
-        ).to_list(1000)
+        users = await db.users.find({"is_active": {"$ne": False}}).to_list(1000)
         for user in users:
-            channels: list[str] = []
-            tg = user.get("telegram") or {}
-            wa = user.get("whatsapp") or {}
-            if tg.get("linked") and tg.get("chat_id"):
-                channels.append(NotificationChannel.TELEGRAM.value)
-            if wa.get("linked") and wa.get("phone"):
-                channels.append(NotificationChannel.WHATSAPP.value)
-            if not channels:
-                continue
+            channels = notification_channels(user)
             prefs = (user.get("preferences") or {}).get("notifications") or {}
             if not prefs.get("daily_briefing_enabled", True):
                 continue
@@ -297,6 +283,14 @@ def renew_provider_watches() -> dict[str, Any]:
         return {"renewed": 0, "note": "watch not configured — polling active"}
     # Full renewal requires Pub/Sub topic; polling remains the reliable fallback.
     return {"renewed": 0, "note": "configure GMAIL_PUBSUB_TOPIC for push; polling is primary"}
+
+
+@celery_app.task(name="app.workers.scheduled.backfill_intelligence_task")
+def backfill_intelligence_task() -> dict[str, Any]:
+    async def _inner(db):
+        return await backfill_intelligence(db, limit=40)
+
+    return _run(_with_db(_inner))
 
 
 @celery_app.task(name="app.workers.scheduled.reprocess_stuck_emails")

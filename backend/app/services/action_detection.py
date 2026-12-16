@@ -18,6 +18,11 @@ ACTION_KEYWORDS: dict[ActionType, list[str]] = {
         "get back to us",
         "let us know",
         "your response is required",
+        "would this be of interest",
+        "would this be of any interest",
+        "are you interested",
+        "to accept or decline",
+        "accept or decline",
     ],
     ActionType.DOCUMENT_SUBMISSION: [
         "submit documents",
@@ -64,6 +69,16 @@ ACTION_KEYWORDS: dict[ActionType, list[str]] = {
         "please review",
         "for your review",
         "kindly review",
+        "invitation to review",
+        "invitation to re-review",
+        "re-review a revised",
+        "peer review",
+        "check activity",
+        "check your account",
+        "review your account",
+        "if this wasn't you",
+        "if this was not you",
+        "if you did not",
     ],
     ActionType.APPROVAL_REQUIRED: [
         "awaiting approval",
@@ -83,7 +98,42 @@ ACTION_KEYWORDS: dict[ActionType, list[str]] = {
         "still waiting",
         "have not received",
     ],
+    ActionType.OTHER_ACTION: [
+        "immediate investigation",
+        "investigation is recommended",
+        "immediate action is recommended",
+        "requires reboot",
+        "requires immediate attention",
+        "action is recommended",
+    ],
 }
+
+NO_ACTION_HINTS = (
+    "no explicit action required",
+    "no action required",
+    "no further action",
+    "you don't need to do anything",
+    "you do not need to do anything",
+)
+
+ACTION_HINTS = (
+    "requires a response",
+    "requires action",
+    "requires immediate",
+    "explicit request",
+    "explicitly request",
+    "professional obligation",
+    "invitation to review",
+    "re-review",
+    "peer review",
+    "check activity",
+    "check their account",
+    "investigation is recommended",
+    "would this be of interest",
+    "to accept or decline",
+    "need for prompt action",
+    "requires a password",
+)
 
 COMPLETION_SIGNALS = [
     r"\b(?:we have received|successfully submitted|application is complete|"
@@ -99,10 +149,38 @@ def detect_action_type_rules(subject: str, body: str) -> ActionType | None:
     for action_type, phrases in ACTION_KEYWORDS.items():
         hits = sum(1 for p in phrases if p in text)
         if hits:
-            scores[action_type] = hits
+            scores[action_type] = scores.get(action_type, 0) + hits
     if not scores:
         return None
     return max(scores, key=scores.get)  # type: ignore[arg-type]
+
+
+def infer_requires_action(
+    ai: AIClassificationResult,
+    *,
+    subject: str,
+    body: str,
+) -> bool:
+    """True when the mail needs a user follow-up, even if the model flag is unset."""
+    if ai.requires_action or ai.action_type is not None:
+        return True
+    if detect_action_type_rules(subject, body) is not None:
+        return True
+    blob = " ".join(
+        [
+            subject or "",
+            body or "",
+            ai.summary or "",
+            " ".join(ai.reasoning or []),
+            ai.intent or "",
+            ai.action_description or "",
+        ]
+    ).lower()
+    if any(hint in blob for hint in NO_ACTION_HINTS) and not ai.requires_action:
+        # Still allow rule hits above; otherwise treat explicit "no action" as noise.
+        if detect_action_type_rules(subject, body) is None:
+            return False
+    return any(hint in blob for hint in ACTION_HINTS)
 
 
 def detect_suggested_resolution(subject: str, body: str) -> tuple[bool, str | None]:
@@ -139,12 +217,14 @@ def merge_action_from_ai(
     deadline_verified: bool,
 ) -> dict[str, Any] | None:
     """Build an action document. Never auto-completes."""
-    rule_type = detect_action_type_rules(subject, body)
+    rule_type = detect_action_type_rules(subject, f"{body}\n{ai.summary or ''}")
     action_type = ai.action_type or rule_type
-    requires = ai.requires_action or action_type is not None
+    requires = infer_requires_action(ai, subject=subject, body=body)
 
-    if not requires or action_type is None:
+    if not requires:
         return None
+    if action_type is None:
+        action_type = ActionType.OTHER_ACTION
 
     description = (
         ai.action_description

@@ -16,8 +16,9 @@ from app.models.enums import (
 )
 
 
-def _linked_channels(user: dict[str, Any]) -> list[str]:
-    channels: list[str] = []
+def notification_channels(user: dict[str, Any]) -> list[str]:
+    """In-app history is always recorded; messenger channels are additive."""
+    channels: list[str] = [NotificationChannel.IN_APP.value]
     telegram = user.get("telegram") or {}
     whatsapp = user.get("whatsapp") or {}
     if telegram.get("linked") and telegram.get("chat_id"):
@@ -25,6 +26,10 @@ def _linked_channels(user: dict[str, Any]) -> list[str]:
     if whatsapp.get("linked") and whatsapp.get("phone"):
         channels.append(NotificationChannel.WHATSAPP.value)
     return channels
+
+
+def _linked_channels(user: dict[str, Any]) -> list[str]:
+    return notification_channels(user)
 
 
 async def schedule_action_reminders(
@@ -38,9 +43,7 @@ async def schedule_action_reminders(
     """Create deduplicated deadline reminder notifications for an action."""
     if not action.get("deadline"):
         return 0
-    channels = _linked_channels(user)
-    if not channels:
-        return 0
+    channels = notification_channels(user)
 
     days_list = reminder_days or [7, 3, 1, 0]
     deadline: datetime = action["deadline"]

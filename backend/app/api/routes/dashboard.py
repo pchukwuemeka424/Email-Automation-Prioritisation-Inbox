@@ -30,11 +30,10 @@ async def overview(user: CurrentUser, db: Database):
         pending_actions=await db.actions.count_documents(
             {"user_id": uid, "status": {"$in": pending_statuses}}
         ),
-        upcoming_deadlines=await db.actions.count_documents(
+        upcoming_deadlines=await db.emails.count_documents(
             {
                 "user_id": uid,
-                "status": {"$in": pending_statuses},
-                "deadline": {"$gte": now, "$lte": now + timedelta(days=14)},
+                "nearest_deadline": {"$gte": now, "$lte": now + timedelta(days=30)},
             }
         ),
         overdue_actions=await db.actions.count_documents(

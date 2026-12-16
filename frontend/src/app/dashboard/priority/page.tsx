@@ -63,10 +63,16 @@ function PriorityInboxInner() {
     if (tab === "actions") {
       return { ...base, requires_action: true, include_unimportant: true };
     }
+    if (tab === "upcoming") {
+      return {
+        ...base,
+        has_upcoming_deadline: true,
+        include_unimportant: true,
+      };
+    }
     if (tab === "all") {
       return { ...base, include_unimportant: true };
     }
-    // important + upcoming use important_only list (default)
     return base;
   }, [tab, filters, pageSize]);
 
@@ -125,8 +131,10 @@ function PriorityInboxInner() {
     setPage(1);
     setParams({
       page_size: pageSize,
-      include_unimportant: tab === "all" || tab === "actions",
+      include_unimportant:
+        tab === "all" || tab === "actions" || tab === "upcoming",
       requires_action: tab === "actions" ? true : undefined,
+      has_upcoming_deadline: tab === "upcoming" ? true : undefined,
     });
   }
 
@@ -153,10 +161,7 @@ function PriorityInboxInner() {
     Number(((stats.totalEmails * 2.5) / 60).toFixed(1))
   );
 
-  const displayedEmails =
-    tab === "upcoming"
-      ? emails.filter((e) => e.requires_action)
-      : emails;
+  const displayedEmails = emails;
 
   const tabs: {
     id: TabId;

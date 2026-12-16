@@ -45,7 +45,7 @@ export default function NotificationsPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <PageIntro
         title="Alerts"
-        description="Delivery history for critical and high-priority notifications."
+        description="In-app alerts for actions, deadlines, and high-priority mail."
       />
 
       {error ? (
@@ -61,7 +61,7 @@ export default function NotificationsPage() {
       ) : !items.length ? (
         <EmptyState
           title="No alerts yet"
-          description="Critical mail and deadline reminders will appear here."
+          description="Action items, upcoming deadlines, and priority mail will appear here."
         />
       ) : (
         <ul className="panel divide-y divide-border overflow-hidden">

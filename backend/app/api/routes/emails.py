@@ -1,6 +1,7 @@
 """Email intelligence API — read-only views of analysed emails."""
 
 import math
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from bson import ObjectId
@@ -27,6 +28,7 @@ def _list_item(doc: dict[str, Any]) -> EmailListItem:
         ai_summary=doc.get("ai_summary"),
         provider_thread_id=doc.get("provider_thread_id"),
         has_attachments=bool(doc.get("attachments")),
+        nearest_deadline=doc.get("nearest_deadline"),
     )
 
 
@@ -37,6 +39,7 @@ async def list_emails(
     classification: str | None = None,
     min_priority: int | None = None,
     requires_action: bool | None = None,
+    has_upcoming_deadline: bool | None = None,
     account_id: str | None = None,
     search: str | None = None,
     include_unimportant: bool = Query(
@@ -92,6 +95,22 @@ async def list_emails(
         query["priority_score"] = {"$gte": min_priority}
     if requires_action is not None:
         query["requires_action"] = requires_action
+    if has_upcoming_deadline:
+        now = datetime.now(UTC)
+        horizon = now + timedelta(days=30)
+        and_clauses.append(
+            {
+                "$or": [
+                    {"nearest_deadline": {"$gte": now, "$lte": horizon}},
+                    {
+                        "extracted_deadlines.resolved_at": {
+                            "$gte": now.isoformat(),
+                            "$lte": horizon.isoformat(),
+                        }
+                    },
+                ]
+            }
+        )
     if account_id and ObjectId.is_valid(account_id):
         query["account_id"] = ObjectId(account_id)
     if search:

@@ -22,6 +22,14 @@ def test_relative_days():
     assert any(r.deadline_type == "relative" for r in results)
 
 
+def test_due_date_n_days_from_acceptance():
+    text = "The due date is 14 days from your acceptance."
+    results = extract_deadlines(text, email_received_at=BASE)
+    assert results
+    resolved = datetime.fromisoformat(results[0].resolved_at.replace("Z", "+00:00"))
+    assert resolved.date().isoformat() == "2026-03-29"
+
+
 def test_never_invents_without_signal():
     text = "Hope you are well. Looking forward to catching up sometime."
     results = extract_deadlines(text, email_received_at=BASE, ai_deadline=None)

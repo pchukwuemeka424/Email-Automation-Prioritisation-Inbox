@@ -1,5 +1,6 @@
 """INBOX SENTINEL AI — FastAPI application entrypoint."""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -23,8 +24,21 @@ from app.core.config import get_settings
 from app.core.database import close_db, connect_db
 from app.core.logging import get_logger, setup_logging
 from app.models.indexes import ensure_indexes
+from app.services.processing_pipeline import backfill_intelligence
 
 logger = get_logger(__name__)
+
+
+async def _run_intelligence_backfill(db) -> None:
+    """Populate actions, deadlines, and in-app alerts for already-processed mail."""
+    try:
+        for _ in range(20):
+            result = await backfill_intelligence(db, limit=40)
+            if not result.get("remaining"):
+                break
+            await asyncio.sleep(0.2)
+    except Exception:
+        logger.exception("intelligence_backfill_startup_failed")
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -48,6 +62,7 @@ async def lifespan(app: FastAPI):
     setup_logging(cfg.debug)
     db = await connect_db()
     await ensure_indexes(db)
+    asyncio.create_task(_run_intelligence_backfill(db))
     logger.info("app_started", env=cfg.app_env)
     yield
     await close_db()

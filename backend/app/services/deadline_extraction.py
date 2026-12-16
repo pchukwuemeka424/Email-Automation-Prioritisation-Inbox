@@ -30,6 +30,20 @@ EXPLICIT_PATTERNS = [
 RELATIVE_PATTERNS = [
     (re.compile(r"\bwithin\s+(\d+)\s+days?\b", re.I), lambda n, base: base + timedelta(days=n)),
     (re.compile(r"\bin\s+(\d+)\s+days?\b", re.I), lambda n, base: base + timedelta(days=n)),
+    (
+        re.compile(
+            r"\b(?:due(?:\s+date)?|deadline)\s+(?:is\s+)?(\d+)\s+days?\b",
+            re.I,
+        ),
+        lambda n, base: base + timedelta(days=n),
+    ),
+    (
+        re.compile(
+            r"\b(\d+)\s+days?\s+from\s+(?:your\s+)?(?:acceptance|receipt|today|now)\b",
+            re.I,
+        ),
+        lambda n, base: base + timedelta(days=n),
+    ),
     (re.compile(r"\bby\s+tomorrow\b", re.I), lambda n, base: base + timedelta(days=1)),
     (re.compile(r"\bby\s+end\s+of\s+(?:the\s+)?week\b", re.I), lambda n, base: base + timedelta(days=(6 - base.weekday()) % 7 or 7)),
     (re.compile(r"\bwithin\s+(\d+)\s+hours?\b", re.I), lambda n, base: base + timedelta(hours=n)),
