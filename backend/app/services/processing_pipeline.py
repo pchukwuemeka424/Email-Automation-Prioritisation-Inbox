@@ -362,7 +362,7 @@ async def process_email(
             classification=breakdown.category.value,
             priority=breakdown.final_score,
         )
-            return {
+        return {
             "email_id": str(email_id),
             "classification": breakdown.category.value,
             "priority_score": breakdown.final_score,
